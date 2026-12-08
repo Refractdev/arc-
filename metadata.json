@@ -1,0 +1,6 @@
+{
+  "name": "arc",
+  "description": "A premium iOS-first personal streaming PWA inspired by Apple TV and Stremio addon architecture.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
