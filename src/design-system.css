@@ -1,5 +1,5 @@
-Warning: truncated output (original token count: 41618)
-Total output lines: 2941
+Warning: truncated output (original token count: 41978)
+Total output lines: 2954
 
 :root {
   /* Colors */
@@ -1150,32 +1150,7 @@ h1, h2, h3 {
 .arc-player-shell .arc-player-audio-columns section { min-width:0; }
 .arc-player-shell .arc-player-audio-columns h3, .arc-player-shell .arc-player-subtitle-settings h3 { margin:0 0 9px; color:#fff; font-size:14px; }
 .arc-player-shell .arc-player-audio-columns section > button { display:flex; align-items:center; justify-content:space-between; width:100%; min-height:44px; padding:7px 9px; border:0; border-radius:8px; color:#ddd; text-align:left; background:transparent; cursor:pointer; }
-.arc-player-shell .arc-player-audio-columns sec…11618 tokens truncated…border-radius: var(--radius-pill); background: rgba(15,15,16,.88); pointer-events: auto; }
-.arc-cinema-whisper-composer input { min-width: 0; flex: 1; outline: none; color: #fff; background: transparent; font-size: 13px; }
-.arc-cinema-whisper-composer button { display: grid; width: 34px; height: 34px; place-items: center; border-radius: 50%; color: #fff; background: var(--color-accent); }
-@media (max-width: 767px) { .arc-cinema-screen { width: calc(100% - 28px); padding-top: calc(var(--safe-top) + 16px); } .arc-cinema-card { padding: 14px; } .arc-cinema-code { font-size: 13px; } .arc-cinema-whisper-caption { bottom: calc(var(--safe-bottom) + 88px); } }
-
-/* Cno.to measured alignment: 390×844 mobile and 1440×900 desktop. */
-:root {
-  --color-bg: #000;
-  --color-text-primary: #f5f5f7;
-  --color-text-secondary: rgba(245, 245, 247, .84);
-  --color-tab-inactive: rgba(235, 235, 245, .38);
-  --color-accent: #e50914;
-  --color-accent-pressed: #b80710;
-  --color-accent-soft: rgba(229, 9, 20, .18);
-  --radius-poster: 8px; /* measured poster corners */
-  --duration-fast: 200ms; /* measured common press transition */
-  --duration-normal: 200ms;
-  --ease-out: cubic-bezier(.2, .8, .2, 1); /* measured common easing */
-}
-
-.arc-desktop-header {
-  height: 72px; /* measured */
-  padding-inline: 4vw; /* 57.6px at 1440px, measured */
-  gap: 24px; /* estimated */
-  background: linear-gradient(180deg, rgba(0,0,0,.78), transparent);
-  transition: opacity 200ms var(--ease-out), background-color 200ms var(--ease-out); /* measured */
+.arc-player-shell .arc-player-audio-columns sec…11978 tokens truncated…ition: opacity 200ms var(--ease-out), background-color 200ms var(--ease-out); /* measured */
 }
 .arc-desktop-nav {
   gap: 2px; /* measured */
@@ -2064,6 +2039,19 @@ h1, h2, h3 {
   .arc-mobile-cinema-label svg { width:15px; height:15px; }
   .arc-mobile-cinema-reactions button { width:28px; height:28px; }
   .arc-player-shell .arc-cinema-whisper-composer { bottom:calc(env(safe-area-inset-bottom) + 214px); }
+}
+
+/* Keep the mobile player light and transparent; the action rail scrolls instead of wrapping over itself. */
+@media (max-width: 1023px) {
+  .arc-mobile-player-top { border:0; border-radius:0; background:transparent; backdrop-filter:none; -webkit-backdrop-filter:none; }
+  .arc-mobile-player-top-actions button { border:0; background:transparent; backdrop-filter:none; -webkit-backdrop-filter:none; }
+  .arc-mobile-player-center > button { border:0; background:transparent; box-shadow:none; backdrop-filter:none; -webkit-backdrop-filter:none; }
+  .arc-mobile-player-center .arc-mobile-player-main-toggle { width:64px; height:64px; color:#080808; background:#fff; }
+  .arc-mobile-player-bottom { overflow:visible; padding:8px 0 max(6px,env(safe-area-inset-bottom)); border:0; border-radius:0; background:transparent; backdrop-filter:none; -webkit-backdrop-filter:none; }
+  .arc-mobile-player-actions { display:flex; flex-wrap:nowrap; gap:6px; margin-inline:-8px; padding:7px 8px 2px; overflow-x:auto; overscroll-behavior-inline:contain; scrollbar-width:none; -webkit-overflow-scrolling:touch; }
+  .arc-mobile-player-actions::-webkit-scrollbar { display:none; }
+  .arc-mobile-player-actions button { width:62px; min-width:62px; min-height:48px; flex:0 0 62px; border:0; border-radius:8px; background:transparent; }
+  .arc-mobile-player-actions button:active,.arc-mobile-player-top-actions button:active { background:rgba(255,255,255,.12); }
 }
 
 
