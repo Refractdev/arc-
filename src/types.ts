@@ -58,7 +58,7 @@ export interface StreamSource {
   url: string;
   addonName: string;
   quality: string;
-  type: 'HLS' | 'MP4' | 'WEBM' | 'EMBED' | 'YOUTUBE' | 'TORRENT';
+  type: 'HLS' | 'MP4' | 'WEBM';
   size?: string;
   seeders?: number;
   language?: string;
@@ -145,6 +145,7 @@ export interface LibraryEntry {
 export type DebridProvider = 'none' | 'realdebrid' | 'torbox' | 'alldebrid' | 'premiumize';
 
 export interface AppSettings {
+  interfaceLanguage: 'en' | 'pt';
   defaultQuality: '4K' | '1080p' | '720p' | 'Auto';
   autoPlayNext: boolean;
   subtitleSize: 'small' | 'medium' | 'large' | 'xlarge';

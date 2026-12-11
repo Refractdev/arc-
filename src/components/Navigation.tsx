@@ -1,16 +1,19 @@
-import React from 'react';
-import { Home, Compass, Bookmark, Settings2 } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Home, Search, Bookmark, Settings, Clapperboard, Compass } from 'lucide-react';
 import { ArcLogo } from './ArcLogo';
-import { PWAInstallButton } from './PWAInstallBanner';
+import { t, type InterfaceLanguage } from '../services/i18n';
 
-export type NavTab = 'home' | 'discover' | 'library' | 'settings';
+export type NavTab = 'home' | 'explore' | 'discover' | 'library' | 'cinema' | 'settings';
 
 interface NavigationProps {
   currentTab: NavTab;
   onTabChange: (tab: NavTab) => void;
+  onSearch?: () => void;
+  onOpenSettings?: () => void;
+  interfaceLanguage: InterfaceLanguage;
 }
 
-const NAV_ITEMS: {
+const DESKTOP_ITEMS: {
   id: NavTab;
   label: string;
   icon: React.ComponentType<{
@@ -21,70 +24,126 @@ const NAV_ITEMS: {
   fillable?: boolean;
 }[] = [
   { id: 'home', label: 'Home', icon: Home, fillable: true },
-  { id: 'discover', label: 'Discover', icon: Compass, fillable: true },
-  { id: 'library', label: 'Library', icon: Bookmark, fillable: true },
-  { id: 'settings', label: 'Settings', icon: Settings2, fillable: false },
+  { id: 'explore', label: 'Explore', icon: Compass, fillable: false },
+  { id: 'library', label: 'My List', icon: Bookmark, fillable: true },
+  { id: 'cinema', label: 'Cinema Room', icon: Clapperboard, fillable: false },
+];
+
+const MOBILE_ITEMS = [
+  DESKTOP_ITEMS[0], DESKTOP_ITEMS[1], DESKTOP_ITEMS[3],
+  { id: 'discover' as const, label: 'Search', icon: Search, fillable: false },
+  DESKTOP_ITEMS[2],
 ];
 
 export const Navigation: React.FC<NavigationProps> = ({
   currentTab,
   onTabChange,
+  onSearch,
+  onOpenSettings,
+  interfaceLanguage,
 }) => {
+  const [scrolled, setScrolled] = useState(false);
+
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 24);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
   return (
     <>
-      {/* Desktop Top Navigation Bar */}
-      <header className="hidden md:flex arc-desktop-header px-8 items-center justify-between gap-8">
-        <button
-          onClick={() => onTabChange('home')}
-          className="min-h-[44px] flex items-center focus:outline-none focus-visible:ring-2 focus-visible:ring-white rounded-[var(--radius-sm)]"
-          aria-label="arc home"
-        >
-          <ArcLogo size="lg" />
+      {/* Desktop Top Navigation Bar: overlays the hero, solidifies on scroll */}
+      <header
+        className={`hidden lg:flex arc-desktop-header items-center justify-between gap-10${
+          scrolled ? ' is-scrolled' : ''
+        }`}
+      >
+        <div className="flex items-center gap-7">
+          <button
+            onClick={() => onTabChange('home')}
+            className="min-h-[44px] flex items-center focus:outline-none rounded-[var(--radius-sm)]"
+            aria-label="arc home"
+          >
+            <ArcLogo size="lg" />
+          </button>
+
+          <nav
+            aria-label={t(interfaceLanguage, 'Primary Navigation')}
+            className="arc-desktop-nav flex items-center"
+          >
+            {DESKTOP_ITEMS.map((item) => {
+              const active = currentTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => onTabChange(item.id)}
+                  aria-current={active ? 'page' : undefined}
+                  className={`arc-desktop-nav-item${active ? ' is-active' : ''}`}
+                  style={{
+                    color: active ? 'var(--color-text-primary)' : 'rgba(255,255,255,0.72)',
+                  }}
+                >
+                  {t(interfaceLanguage, item.label)}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onSearch ?? (() => onTabChange('discover'))}
+            aria-label={t(interfaceLanguage, 'Search')}
+            className="arc-desktop-icon-button"
+            style={{ color: 'var(--color-text-primary)' }}
+          >
+            <Search className="w-[19px] h-[19px]" />
+          </button>
+          <button
+            type="button"
+            onClick={onOpenSettings ?? (() => onTabChange('settings'))}
+            aria-label={t(interfaceLanguage, 'Settings')}
+            aria-current={currentTab === 'settings' ? 'page' : undefined}
+            className={`arc-desktop-settings${currentTab === 'settings' ? ' is-active' : ''}`}
+          >
+            <Settings className="w-4 h-4 shrink-0" strokeWidth={1.9} />
+            <span>{t(interfaceLanguage, 'Settings')}</span>
+          </button>
+        </div>
+      </header>
+
+      <header className="arc-mobile-header lg:hidden">
+        <button type="button" onClick={() => onTabChange('home')} aria-label="arc home" className="arc-mobile-brand">
+          <ArcLogo size="md" showWordmark={false} /><span>arc</span>
         </button>
-
-        <nav aria-label="Primary Navigation" className="flex items-center gap-8">
-          {NAV_ITEMS.map((item) => {
-            const active = currentTab === item.id;
-            return (
-              <button
-                key={item.id}
-                onClick={() => onTabChange(item.id)}
-                className="min-h-[44px] px-2 inline-flex items-center gap-2 type-subheadline whitespace-nowrap shrink-0 transition-colors"
-                style={{
-                  color: active
-                    ? 'var(--color-text-primary)'
-                    : 'var(--color-text-secondary)',
-                  fontWeight: active ? 600 : 500,
-                }}
-              >
-                <span>{item.label}</span>
-                {active && <span className="arc-tab-dot" aria-hidden="true" />}
-              </button>
-            );
-          })}
-        </nav>
-
-        <div className="flex items-center gap-3 shrink-0">
-          <PWAInstallButton />
+        <div className="arc-mobile-header-actions">
+          <button type="button" onClick={onSearch ?? (() => onTabChange('discover'))} aria-label={t(interfaceLanguage, 'Search')}>
+            <Search />
+          </button>
+          <button type="button" onClick={onOpenSettings ?? (() => onTabChange('settings'))} aria-label={t(interfaceLanguage, 'Settings')}>
+            <Settings />
+          </button>
         </div>
       </header>
 
       {/* Mobile Bottom Tab Bar */}
-      <nav aria-label="Bottom Navigation" className="md:hidden arc-tab-bar">
-        <div className="grid grid-cols-4 h-[54px] items-center px-2">
-          {NAV_ITEMS.map((item) => {
+      <nav aria-label={t(interfaceLanguage, 'Bottom Navigation')} className="lg:hidden arc-tab-bar">
+        <div className="grid grid-cols-5 h-[58px] items-center px-1">
+          {MOBILE_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = currentTab === item.id;
             return (
               <button
                 key={item.id}
                 onClick={() => onTabChange(item.id)}
-                aria-label={item.label}
+                aria-label={t(interfaceLanguage, item.label)}
                 aria-current={active ? 'page' : undefined}
                 className="arc-tab-item"
                 style={{
                   color: active
-                    ? 'var(--color-accent)'
+                    ? 'var(--color-text-primary)'
                     : 'var(--color-tab-inactive)',
                 }}
               >
@@ -97,7 +156,7 @@ export const Navigation: React.FC<NavigationProps> = ({
                   className="arc-tab-label"
                   style={{ fontWeight: active ? 600 : 500 }}
                 >
-                  {item.label}
+                  {t(interfaceLanguage, item.label)}
                 </span>
               </button>
             );

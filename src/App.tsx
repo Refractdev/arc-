@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   MediaItem,
   LibraryEntry,
@@ -38,15 +38,25 @@ import {
 import { Navigation, NavTab } from './components/Navigation';
 import { HomeScreen } from './components/HomeScreen';
 import { DiscoverScreen } from './components/DiscoverScreen';
+import { BrowseScreen } from './components/BrowseScreen';
 import { LibraryScreen } from './components/LibraryScreen';
 import { SettingsScreen } from './components/SettingsScreen';
 import { DetailsModal } from './components/DetailsModal';
 import { UniverseModal } from './components/UniverseModal';
 import { VideoPlayer } from './components/VideoPlayer';
 import { OfflineIndicator } from './components/PWAInstallBanner';
+import { CinemaRoomScreen } from './components/CinemaRoomScreen';
+import { useCinemaRoom } from './components/CinemaRoomProvider';
 
 export default function App() {
-  const [currentTab, setCurrentTab] = useState<NavTab>('home');
+  const cinema = useCinemaRoom();
+  const [currentTab, setCurrentTab] = useState<NavTab>(() =>
+    new URLSearchParams(window.location.search).has('room') ? 'cinema' : 'home'
+  );
+  const [settingsReturnTab, setSettingsReturnTab] = useState<NavTab>('home');
+  const tabScrollPositions = useRef<Record<NavTab, number>>({ home: 0, explore: 0, discover: 0, library: 0, cinema: 0, settings: 0 });
+  const [exploreType, setExploreType] = useState<'all' | 'movie' | 'series'>('all');
+  const [homeResetKey, setHomeResetKey] = useState(0);
   const [discoverType, setDiscoverType] = useState<
     'all' | 'movie' | 'series' | 'anime'
   >('all');
@@ -60,6 +70,7 @@ export default function App() {
     episode?: number;
     initialTime?: number;
   } | null>(null);
+  const [cinemaPlayerMode, setCinemaPlayerMode] = useState(false);
 
   const [library, setLibrary] = useState<LibraryEntry[]>([]);
   const [watchHistory, setWatchHistory] = useState<WatchHistoryItem[]>([]);
@@ -73,11 +84,35 @@ export default function App() {
 
   const [featured, setFeatured] = useState<MediaItem[]>([]);
   const [homeSections, setHomeSections] = useState<CatalogSection[]>([]);
+  const cinemaItems = useMemo(() => {
+    const candidates = [...featured, ...homeSections.flatMap((section) => section.items)];
+    return Array.from(new Map(candidates.map((item) => [`${item.type}:${item.id}`, item])).values());
+  }, [featured, homeSections]);
   const [loadingHome, setLoadingHome] = useState(true);
   const [toast, setToast] = useState<{
     message: string;
     variant: 'success' | 'error';
   } | null>(null);
+  const progressSaveRef = useRef(0);
+
+  const switchTab = (tab: NavTab) => {
+    if (tab === 'home') {
+      tabScrollPositions.current.home = 0;
+      setHomeResetKey((key) => key + 1);
+    }
+    if (tab === currentTab) {
+      if (tab === 'home') window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    tabScrollPositions.current[currentTab] = window.scrollY;
+    if (tab === 'settings') setSettingsReturnTab(currentTab);
+    setCurrentTab(tab);
+    window.requestAnimationFrame(() => window.scrollTo(0, tabScrollPositions.current[tab] || 0));
+  };
+
+  useEffect(() => {
+    document.documentElement.lang = settings.interfaceLanguage === 'pt' ? 'pt-PT' : 'en';
+  }, [settings.interfaceLanguage]);
 
   const showToast = (
     message: string,
@@ -91,6 +126,40 @@ export default function App() {
     const timer = window.setTimeout(() => setToast(null), 3000);
     return () => window.clearTimeout(timer);
   }, [toast]);
+
+  // Desktop: a vertical wheel over a rail scrolls that rail sideways, like Netflix.
+  // At either end the page keeps scrolling normally, so nothing gets trapped.
+  useEffect(() => {
+    const finePointer = window.matchMedia('(hover: hover) and (pointer: fine)');
+    if (!finePointer.matches) return;
+
+    const handleWheel = (event: WheelEvent) => {
+      const target = event.target as HTMLElement | null;
+      const rail = target?.closest<HTMLElement>('.arc-rail');
+      if (!rail) return;
+      // Trackpads send pixel deltas. Leave those native so vertical gestures
+      // keep scrolling the page and horizontal gestures keep moving the rail.
+      if (event.deltaMode === WheelEvent.DOM_DELTA_PIXEL) return;
+      if (rail.scrollWidth <= rail.clientWidth + 4) return;
+
+      const delta =
+        Math.abs(event.deltaY) > Math.abs(event.deltaX)
+          ? event.deltaY
+          : event.deltaX;
+      if (delta === 0) return;
+
+      const atStart = rail.scrollLeft <= 0;
+      const atEnd =
+        rail.scrollLeft + rail.clientWidth >= rail.scrollWidth - 2;
+      if ((delta < 0 && atStart) || (delta > 0 && atEnd)) return;
+
+      event.preventDefault();
+      rail.scrollLeft += delta;
+    };
+
+    window.addEventListener('wheel', handleWheel, { passive: false });
+    return () => window.removeEventListener('wheel', handleWheel);
+  }, []);
 
   useEffect(() => {
     let isMounted = true;
@@ -207,32 +276,7 @@ export default function App() {
     setLoadingHome(false);
   };
 
-  const isItemSaved = (id: string) => library.some((l) => l.mediaId === id);
-
-  const handleToggleLibrary = async (item: MediaItem, favorite: boolean) => {
-    const existing = library.find((l) => l.mediaId === item.id);
-    if (existing && existing.favorite === favorite) {
-      await removeLibraryEntry(item.id);
-    } else {
-      const entry: LibraryEntry = {
-        mediaId: item.id,
-        mediaType: item.type,
-        title: item.title,
-        poster: item.poster,
-        background: item.background,
-        year: item.year,
-        genres: item.genres,
-        rating: item.rating,
-        savedAt: existing ? existing.savedAt : Date.now(),
-        favorite,
-      };
-      await saveLibraryEntry(entry);
-    }
-    const updated = await getLibrary();
-    setLibrary(updated);
-  };
-
-  const handleToggleLibraryQuick = async (item: MediaItem) => {
+  const handleToggleLibrary = async (item: MediaItem) => {
     const existing = library.find((l) => l.mediaId === item.id);
     if (existing) {
       await removeLibraryEntry(item.id);
@@ -267,8 +311,13 @@ export default function App() {
     setWatchHistory(updated);
   };
 
-  const handleUpdateProgress = async (currentTime: number, duration: number) => {
+  const handleUpdateProgress = async (currentTime: number, duration: number, force = false) => {
     if (!playingItem || duration <= 0) return;
+    // Persist progress at most every 10 seconds; timeupdate fires several times
+    // per second and the player should not reload the full history on each tick.
+    const now = Date.now();
+    if (!force && now - progressSaveRef.current < 10_000 && currentTime < duration - 2) return;
+    progressSaveRef.current = now;
     const { item, season, episode } = playingItem;
     const progress = Math.min(100, Math.max(0, (currentTime / duration) * 100));
 
@@ -342,8 +391,13 @@ export default function App() {
   const handleBrowseSection = (
     type: 'all' | 'movie' | 'series' | 'anime'
   ) => {
-    setDiscoverType(type);
-    setCurrentTab('discover');
+    if (type === 'anime') {
+      setDiscoverType(type);
+      switchTab('discover');
+      return;
+    }
+    setExploreType(type);
+    switchTab('explore');
   };
 
   const startPlayback = (
@@ -372,7 +426,7 @@ export default function App() {
 
   return (
     <div
-      className="min-h-screen antialiased selection:bg-white selection:text-black"
+      className="min-h-[100dvh] antialiased selection:bg-white selection:text-black"
       style={{
         backgroundColor: 'var(--color-bg)',
         color: 'var(--color-text-primary)',
@@ -380,17 +434,24 @@ export default function App() {
     >
       <Navigation
         currentTab={currentTab}
+        interfaceLanguage={settings.interfaceLanguage}
+        onSearch={() => switchTab('discover')}
+        onOpenSettings={() => switchTab('settings')}
         onTabChange={(tab) => {
           if (tab === 'discover') setDiscoverType('all');
-          setCurrentTab(tab);
+          if (tab === 'explore') setExploreType('all');
+          switchTab(tab);
         }}
       />
 
       <main>
         <div className={currentTab === 'home' ? 'block arc-tab-content' : 'hidden'}>
           <HomeScreen
+            interfaceLanguage={settings.interfaceLanguage}
+            resetViewKey={homeResetKey}
             featured={featured}
             sections={homeSections}
+            addons={addons.length > 0 ? addons : DEFAULT_ADDONS}
             loading={loadingHome}
             onSelectItem={setSelectedItem}
             onPlayItem={(item, season, episode) =>
@@ -399,27 +460,47 @@ export default function App() {
             watchHistory={watchHistory}
             recommendations={recommendations}
             onSelectUniverse={setSelectedUniverse}
-            onToggleLibraryQuick={handleToggleLibraryQuick}
-            isItemSaved={isItemSaved}
             onBrowseSection={handleBrowseSection}
-            onOpenSettings={() => setCurrentTab('settings')}
             onRemoveHistory={handleRemoveHistory}
+            overlaysOpen={Boolean(selectedItem || selectedUniverse || playingItem)}
+          />
+        </div>
+
+        <div className={currentTab === 'explore' ? 'block arc-tab-content' : 'hidden'}>
+          <BrowseScreen
+            language={settings.interfaceLanguage}
+            type={exploreType}
+            onTypeChange={setExploreType}
+            featured={featured}
+            recommendations={recommendations?.items ?? []}
+            sections={homeSections}
+            history={watchHistory}
+            library={library}
+            onSelectItem={setSelectedItem}
+            onPlayItem={(item, season, episode) => startPlayback(item, season, episode)}
+            onToggleLibrary={handleToggleLibrary}
+            onBrowseAll={(type) => {
+              setDiscoverType(type);
+              switchTab('discover');
+            }}
           />
         </div>
 
         <div className={currentTab === 'discover' ? 'block arc-tab-content' : 'hidden'}>
           <DiscoverScreen
+            interfaceLanguage={settings.interfaceLanguage}
             addons={addons}
             initialType={discoverType}
             onSelectItem={setSelectedItem}
             onPlayItem={(item) => startPlayback(item)}
             onRecordSearch={handleRecordSearch}
+            onOpenSettings={() => switchTab('settings')}
           />
         </div>
 
-        {currentTab === 'library' && (
-          <div className="arc-tab-content">
+        <div className={currentTab === 'library' ? 'block arc-tab-content' : 'hidden'}>
             <LibraryScreen
+              interfaceLanguage={settings.interfaceLanguage}
               library={library}
               watchHistory={watchHistory}
               onSelectItem={setSelectedItem}
@@ -428,13 +509,12 @@ export default function App() {
               }
               onRemoveLibrary={handleRemoveLibrary}
               onRemoveHistory={handleRemoveHistory}
-              onBrowseDiscover={() => setCurrentTab('discover')}
+              onBrowseDiscover={() => switchTab('explore')}
+              onOpenSettings={() => switchTab('settings')}
             />
-          </div>
-        )}
+        </div>
 
-        {currentTab === 'settings' && (
-          <div className="arc-tab-content">
+        <div className={currentTab === 'settings' ? 'block arc-tab-content' : 'hidden'}>
             <SettingsScreen
               addons={addons}
               settings={settings}
@@ -444,9 +524,25 @@ export default function App() {
               onUpdateSettings={handleUpdateSettings}
               onUpdateTorrentioUrl={handleUpdateTorrentioUrl}
               onNotify={showToast}
+              onBack={() => switchTab(settingsReturnTab)}
             />
-          </div>
-        )}
+        </div>
+
+        <div className={currentTab === 'cinema' ? 'block arc-tab-content' : 'hidden'}>
+          <CinemaRoomScreen
+            language={settings.interfaceLanguage}
+            items={cinemaItems}
+            onPreparePlayer={(item, season, episode) => {
+              setCinemaPlayerMode(true);
+              startPlayback(item, season, episode, 0);
+            }}
+            onClosePlayer={() => {
+              cinema.setMediaReady(false);
+              setPlayingItem(null);
+              setCinemaPlayerMode(false);
+            }}
+          />
+        </div>
       </main>
 
       {selectedUniverse && (
@@ -464,6 +560,7 @@ export default function App() {
       {selectedItem && (
         <DetailsModal
           item={selectedItem}
+          interfaceLanguage={settings.interfaceLanguage}
           addons={addons}
           watchHistory={watchHistory}
           onClose={() => setSelectedItem(null)}
@@ -474,6 +571,11 @@ export default function App() {
           }}
           libraryEntry={library.find((l) => l.mediaId === selectedItem.id)}
           onToggleLibrary={handleToggleLibrary}
+          onWatchTogether={(item) => {
+            setSelectedItem(null);
+            switchTab('cinema');
+            void cinema.createRoom(item).then(() => switchTab('cinema')).catch((error) => showToast(error instanceof Error ? error.message : 'Could not create a room.', 'error'));
+          }}
         />
       )}
 
@@ -485,13 +587,19 @@ export default function App() {
           season={playingItem.season}
           episode={playingItem.episode}
           initialTime={playingItem.initialTime}
-          onClose={() => setPlayingItem(null)}
+          onClose={() => {
+            progressSaveRef.current = 0;
+            setPlayingItem(null);
+            if (cinemaPlayerMode) cinema.setMediaReady(false);
+            setCinemaPlayerMode(false);
+          }}
           onUpdateProgress={handleUpdateProgress}
           onEpisodeChange={(s, e) =>
             setPlayingItem((prev) =>
               prev ? { ...prev, season: s, episode: e, initialTime: 0 } : null
             )
           }
+          cinemaEnabled={cinemaPlayerMode}
         />
       )}
 

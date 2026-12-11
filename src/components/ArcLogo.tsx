@@ -12,7 +12,7 @@ export const ArcLogo: React.FC<ArcLogoProps> = ({
   className = '',
 }) => {
   const dims =
-    size === 'sm' ? 'w-6 h-6' : size === 'lg' ? 'w-9 h-9' : 'w-7 h-7';
+    size === 'sm' ? 'w-7 h-7' : size === 'lg' ? 'w-9 h-9' : 'w-8 h-8';
   const textClass =
     size === 'sm'
       ? 'text-lg'
@@ -23,20 +23,32 @@ export const ArcLogo: React.FC<ArcLogoProps> = ({
   return (
     <div className={`inline-flex items-center gap-2.5 select-none ${className}`}>
       <svg
-        viewBox="0 0 40 40"
+        viewBox="0 0 64 64"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
         className={`${dims} shrink-0`}
         aria-hidden="true"
       >
-        <rect width="40" height="40" rx="10" fill="var(--color-surface-2)" />
+        <rect
+          x="1.5"
+          y="1.5"
+          width="61"
+          height="61"
+          rx="15"
+          fill="#0B0B0D"
+          stroke="rgba(255,255,255,0.14)"
+          strokeWidth="1.5"
+        />
         <path
-          d="M9.5 26.5C13.5 14.5 26.5 14.5 30.5 26.5"
-          stroke="var(--color-text-primary)"
-          strokeWidth="3.2"
+          d="M44.5 19.5A17.5 17.5 0 1 0 44.5 44.5"
+          stroke="#FFFFFF"
+          strokeWidth="6"
           strokeLinecap="round"
         />
-        <circle cx="20" cy="24" r="2.6" fill="var(--color-accent)" />
+        <path
+          d="M28.5 24.4L42 32L28.5 39.6V24.4Z"
+          fill="var(--color-accent)"
+        />
       </svg>
       {showWordmark && (
         <span

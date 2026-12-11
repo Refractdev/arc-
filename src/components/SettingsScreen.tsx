@@ -7,11 +7,11 @@ import {
   Plus,
   Trash2,
   ChevronRight,
+  ChevronLeft,
   ChevronDown,
   ChevronUp,
   Info,
   Download,
-  Gauge,
   Globe,
   KeyRound,
   HardDrive,
@@ -34,7 +34,7 @@ import {
   buildTorrentioManifestUrl,
   clearCatalogCache,
 } from '../services/storage';
-import { ArcLogo } from './ArcLogo';
+import { t } from '../services/i18n';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -50,6 +50,7 @@ interface SettingsScreenProps {
   onUpdateSettings: (newSettings: AppSettings) => void;
   onUpdateTorrentioUrl: (manifestUrl: string) => void;
   onNotify?: (message: string, variant?: 'success' | 'error') => void;
+  onBack?: () => void;
 }
 
 const LANGUAGE_OPTIONS = [
@@ -92,13 +93,13 @@ const RowDivider: React.FC = () => (
 const IconBadge: React.FC<{
   bg: string;
   children: React.ReactNode;
-}> = ({ bg, children }) => (
+}> = ({ children }) => (
   <div
     className="w-7 h-7 flex items-center justify-center shrink-0"
     style={{
-      backgroundColor: bg,
-      borderRadius: 'var(--radius-xs)',
-      color: 'var(--color-text-primary)',
+      backgroundColor: 'rgba(255, 255, 255, 0.08)',
+      borderRadius: 'var(--radius-sm)',
+      color: 'var(--color-text-secondary)',
     }}
   >
     {children}
@@ -122,7 +123,7 @@ const IOSToggle: React.FC<{
       className="relative inline-block w-[51px] h-[31px] rounded-full transition-colors duration-200"
       style={{
         backgroundColor: checked
-          ? 'var(--color-accent)'
+          ? 'var(--color-success)'
           : 'var(--color-surface-3)',
       }}
     >
@@ -147,6 +148,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   onUpdateSettings,
   onUpdateTorrentioUrl,
   onNotify,
+  onBack,
 }) => {
   // Addon installer
   const [manifestUrl, setManifestUrl] = useState('');
@@ -287,7 +289,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
   return (
     <div
-      className="pt-safe md:pt-8 px-4 md:px-8 max-w-3xl mx-auto min-h-screen"
+      className="arc-settings-screen pt-safe lg:pt-[104px] px-4 md:px-8 max-w-3xl mx-auto arc-screen"
       style={{
         backgroundColor: 'var(--color-bg)',
         color: 'var(--color-text-primary)',
@@ -295,22 +297,42 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     >
       {/* Header */}
       <div className="flex items-center justify-between pt-4 md:pt-0 mb-1">
-        <h1 className="type-large-title font-bold">Settings</h1>
-        <div className="md:hidden">
-          <ArcLogo size="sm" showWordmark={false} />
+        <div className="flex items-center gap-3">
+          <button type="button" onClick={onBack} aria-label={settings.interfaceLanguage === 'pt' ? 'Voltar' : 'Back'} className="arc-settings-entry">
+            <ChevronLeft className="w-5 h-5" />
+          </button>
+          <h1 className="type-large-title font-bold">{t(settings.interfaceLanguage, 'Settings')}</h1>
         </div>
       </div>
       <p
         className="type-footnote mb-6"
         style={{ color: 'var(--color-text-secondary)' }}
       >
-        Playback, captions, stream engines, and installed addons.
+        {t(settings.interfaceLanguage, 'Playback, captions, stream engines, and installed addons.')}
       </p>
+
+      <section aria-label={t(settings.interfaceLanguage, 'App language')} className="mb-6 overflow-hidden px-4 py-3 flex items-center justify-between gap-4" style={{ backgroundColor: 'var(--color-surface-1)', borderRadius: 'var(--radius-md)', border: '0.5px solid var(--color-separator)' }}>
+        <span className="type-body">{t(settings.interfaceLanguage, 'App language')}</span>
+        <select
+          aria-label={t(settings.interfaceLanguage, 'App language')}
+          value={settings.interfaceLanguage}
+          onChange={(event) => onUpdateSettings({ ...settings, interfaceLanguage: event.target.value as AppSettings['interfaceLanguage'] })}
+          className="bg-transparent type-subheadline text-white"
+        >
+          <option value="en">English</option>
+          <option value="pt">{t(settings.interfaceLanguage, 'Portuguese')}</option>
+        </select>
+      </section>
+      {settings.interfaceLanguage === 'pt' && (
+        <p className="type-footnote -mt-4 mb-6 px-1" style={{ color: 'var(--color-text-secondary)' }}>
+          {t(settings.interfaceLanguage, 'When app language is Portuguese, playback uses FenixFlix only.')}
+        </p>
+      )}
 
       <div className="space-y-6">
         {/* 1. PLAYBACK */}
         <section>
-          <SectionHeader title="Playback" />
+          <SectionHeader title={t(settings.interfaceLanguage, 'Playback')} />
           <div
             className="overflow-hidden"
             style={{
@@ -325,11 +347,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 <IconBadge bg="var(--color-accent)">
                   <Sparkles className="w-4 h-4" />
                 </IconBadge>
-                <span className="type-body truncate">Default Quality</span>
+                <span className="type-body truncate">{t(settings.interfaceLanguage, 'Default Quality')}</span>
               </div>
               <div className="relative flex items-center shrink-0">
                 <select
-                  aria-label="Default Quality"
+                  aria-label={t(settings.interfaceLanguage, 'Default Quality')}
                   value={settings.defaultQuality}
                   onChange={(e) =>
                     onUpdateSettings({
@@ -361,11 +383,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 <IconBadge bg="var(--color-surface-3)">
                   <Globe className="w-4 h-4" />
                 </IconBadge>
-                <span className="type-body truncate">Subtitle Language</span>
+                <span className="type-body truncate">{t(settings.interfaceLanguage, 'Subtitle Language')}</span>
               </div>
               <div className="relative flex items-center shrink-0">
                 <select
-                  aria-label="Preferred Subtitle Language"
+                  aria-label={t(settings.interfaceLanguage, 'Preferred Subtitle Language')}
                   value={settings.audioLanguage}
                   onChange={(e) =>
                     onUpdateSettings({
@@ -378,7 +400,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 >
                   <option value="all">Manual</option>
                   <option value="en">English</option>
-                  <option value="pt">Portuguese</option>
+          <option value="pt">{t(settings.interfaceLanguage, 'Portuguese')}</option>
                   <option value="es">Spanish</option>
                   <option value="fr">French</option>
                 </select>
@@ -397,51 +419,15 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 <IconBadge bg="var(--color-success)">
                   <Play className="w-3.5 h-3.5 fill-current" />
                 </IconBadge>
-                <span className="type-body truncate">Auto-play Next</span>
+                <span className="type-body truncate">{t(settings.interfaceLanguage, 'Auto-play Next')}</span>
               </div>
               <IOSToggle
                 checked={settings.autoPlayNext}
                 onChange={(next) =>
                   onUpdateSettings({ ...settings, autoPlayNext: next })
                 }
-                label="Auto-play Next Episode"
+                label={t(settings.interfaceLanguage, 'Auto-play Next Episode')}
               />
-            </div>
-
-            <RowDivider />
-
-            {/* Default Playback Speed */}
-            <div className="min-h-[44px] px-4 py-2 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
-                <IconBadge bg="var(--color-surface-3)">
-                  <Gauge className="w-4 h-4" />
-                </IconBadge>
-                <span className="type-body truncate">Playback Speed</span>
-              </div>
-              <div className="relative flex items-center shrink-0">
-                <select
-                  aria-label="Default Playback Speed"
-                  value={String(settings.defaultPlaybackSpeed ?? 1)}
-                  onChange={(e) =>
-                    onUpdateSettings({
-                      ...settings,
-                      defaultPlaybackSpeed: parseFloat(e.target.value),
-                    })
-                  }
-                  className="appearance-none bg-transparent pr-5 py-2 text-right type-subheadline tabular-nums focus:outline-none cursor-pointer"
-                  style={{ color: 'var(--color-text-secondary)' }}
-                >
-                  <option value="0.75">0.75x</option>
-                  <option value="1">1x</option>
-                  <option value="1.25">1.25x</option>
-                  <option value="1.5">1.5x</option>
-                  <option value="2">2x</option>
-                </select>
-                <ChevronRight
-                  className="w-4 h-4 pointer-events-none -ml-4"
-                  style={{ color: 'var(--color-text-tertiary)' }}
-                />
-              </div>
             </div>
 
             <RowDivider />
@@ -452,11 +438,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 <IconBadge bg="var(--color-surface-3)">
                   <Maximize2 className="w-4 h-4" />
                 </IconBadge>
-                <span className="type-body truncate">Aspect Fit</span>
+                <span className="type-body truncate">{t(settings.interfaceLanguage, 'Aspect Fit')}</span>
               </div>
               <div className="relative flex items-center shrink-0">
                 <select
-                  aria-label="Default Video Fit"
+                  aria-label={t(settings.interfaceLanguage, 'Default Video Fit')}
                   value={settings.videoFit}
                   onChange={(e) =>
                     onUpdateSettings({
@@ -481,7 +467,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
         {/* 2. SUBTITLES */}
         <section>
-          <SectionHeader title="Subtitles" />
+          <SectionHeader title={t(settings.interfaceLanguage, 'Subtitles')} />
           <div
             className="overflow-hidden"
             style={{
@@ -496,11 +482,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 <IconBadge bg="var(--color-accent)">
                   <Type className="w-4 h-4" />
                 </IconBadge>
-                <span className="type-body truncate">Size</span>
+                <span className="type-body truncate">{t(settings.interfaceLanguage, 'Size')}</span>
               </div>
               <div className="relative flex items-center shrink-0">
                 <select
-                  aria-label="Subtitle Size"
+                  aria-label={t(settings.interfaceLanguage, 'Subtitle Size')}
                   value={settings.subtitleSize}
                   onChange={(e) =>
                     onUpdateSettings({
@@ -532,11 +518,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 <IconBadge bg="var(--color-surface-3)">
                   <Captions className="w-4 h-4" />
                 </IconBadge>
-                <span className="type-body truncate">Style</span>
+                <span className="type-body truncate">{t(settings.interfaceLanguage, 'Style')}</span>
               </div>
               <div className="relative flex items-center shrink-0">
                 <select
-                  aria-label="Subtitle Style"
+                  aria-label={t(settings.interfaceLanguage, 'Subtitle Style')}
                   value={settings.subtitleStyle || 'default'}
                   onChange={(e) =>
                     onUpdateSettings({
@@ -548,10 +534,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   className="appearance-none bg-transparent pr-5 py-2 text-right type-subheadline focus:outline-none cursor-pointer"
                   style={{ color: 'var(--color-text-secondary)' }}
                 >
-                  <option value="default">Default</option>
-                  <option value="raised">Raised</option>
-                  <option value="depressed">Depressed</option>
-                  <option value="outline">Outline</option>
+                  <option value="default">{t(settings.interfaceLanguage, 'Default')}</option>
+                  <option value="raised">{t(settings.interfaceLanguage, 'Raised')}</option>
+                  <option value="depressed">{t(settings.interfaceLanguage, 'Depressed')}</option>
+                  <option value="outline">{t(settings.interfaceLanguage, 'Outline')}</option>
                 </select>
                 <ChevronRight
                   className="w-4 h-4 pointer-events-none -ml-4"
@@ -571,11 +557,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                     style={{ color: 'var(--color-bg)' }}
                   />
                 </IconBadge>
-                <span className="type-body truncate">Color</span>
+                <span className="type-body truncate">{t(settings.interfaceLanguage, 'Color')}</span>
               </div>
               <div className="relative flex items-center shrink-0">
                 <select
-                  aria-label="Subtitle Color"
+                  aria-label={t(settings.interfaceLanguage, 'Subtitle Color')}
                   value={settings.subtitleColor}
                   onChange={(e) =>
                     onUpdateSettings({
@@ -587,8 +573,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   className="appearance-none bg-transparent pr-5 py-2 text-right type-subheadline focus:outline-none cursor-pointer"
                   style={{ color: 'var(--color-text-secondary)' }}
                 >
-                  <option value="white">White</option>
-                  <option value="yellow">Yellow</option>
+                  <option value="white">{t(settings.interfaceLanguage, 'White')}</option>
+                  <option value="yellow">{t(settings.interfaceLanguage, 'Yellow')}</option>
                 </select>
                 <ChevronRight
                   className="w-4 h-4 pointer-events-none -ml-4"
@@ -601,7 +587,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
         {/* 3. SOURCES & ADDONS */}
         <section>
-          <SectionHeader title="Sources & Addons" />
+          <SectionHeader title={t(settings.interfaceLanguage, 'Sources & Addons')} />
           <form
             onSubmit={handleSaveSourceInputs}
             className="overflow-hidden"
@@ -617,11 +603,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 <IconBadge bg="var(--color-accent)">
                   <Globe className="w-4 h-4" />
                 </IconBadge>
-                <span className="type-body truncate">Torrentio Language</span>
+                <span className="type-body truncate">{t(settings.interfaceLanguage, 'Torrentio Language')}</span>
               </div>
               <div className="relative flex items-center shrink-0">
                 <select
-                  aria-label="Torrentio Language"
+                  aria-label={t(settings.interfaceLanguage, 'Torrentio Language')}
                   value={settings.torrentioLanguage || 'all'}
                   onChange={(e) => {
                     applyTorrentioConfig(
@@ -656,11 +642,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 <IconBadge bg="var(--color-surface-3)">
                   <Server className="w-4 h-4" />
                 </IconBadge>
-                <span className="type-body truncate">Debrid Service</span>
+                <span className="type-body truncate">{t(settings.interfaceLanguage, 'Debrid Service')}</span>
               </div>
               <div className="relative flex items-center shrink-0">
                 <select
-                  aria-label="Debrid Service"
+                  aria-label={t(settings.interfaceLanguage, 'Debrid Service')}
                   value={settings.debridProvider || 'none'}
                   onChange={(e) => {
                     const nextProvider = e.target.value as DebridProvider;
@@ -726,7 +712,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 <HardDrive className="w-4 h-4" />
               </IconBadge>
               <label htmlFor="arc-server-url" className="type-body shrink-0">
-                Stremio Server
+                {t(settings.interfaceLanguage, 'Stremio Server')}
               </label>
               <input
                 id="arc-server-url"
@@ -741,6 +727,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 style={{ color: 'var(--color-text-primary)' }}
               />
             </div>
+            <p className="px-4 pb-3 text-xs leading-relaxed" style={{ color: 'var(--color-text-secondary)' }}>
+              {settings.interfaceLanguage === 'pt' ? 'As fontes Torrentio precisam do Stremio Service ou Stremio Desktop em execução. No iPhone, usa aqui o endereço de rede do computador onde o serviço está a correr.' : 'Torrent sources need Stremio Service or Stremio Desktop running on this device. The usual local address is http://127.0.0.1:11470.'}
+            </p>
 
             {(sourceDirty ||
               debridKey.trim() !== (settings.debridApiKey || '') ||
@@ -750,9 +739,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 <button
                   type="submit"
                   className="w-full min-h-[44px] px-4 flex items-center justify-center type-subheadline font-semibold transition-opacity active:opacity-70"
-                  style={{ color: 'var(--color-accent)' }}
+                  style={{ color: 'var(--color-text-primary)' }}
                 >
-                  Save Source Configuration
+                  {t(settings.interfaceLanguage, 'Save Source Configuration')}
                 </button>
               </>
             )}
@@ -761,7 +750,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
         {/* 4. INSTALLED ADDONS */}
         <section>
-          <SectionHeader title={`Installed Addons (${addons.length})`} />
+          <SectionHeader title={`${t(settings.interfaceLanguage, 'Installed Addons')} (${addons.length})`} />
           <div
             className="overflow-hidden"
             style={{
@@ -774,7 +763,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               const isExpanded = expandedAddonId === addon.id;
               const resourceNames = getResourceNames(addon);
               const isBuiltIn =
-                addon.isOfficial || addon.id.includes('torrentio');
+                addon.isOfficial || addon.id.includes('torrentio') ||
+                addon.id === 'com.fenixflix' || addon.id === 'com.froststream' ||
+                addon.id === 'pw.ers.netflix-catalog';
 
               return (
                 <div key={addon.id}>
@@ -854,8 +845,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                             e.currentTarget.style.color =
                               'var(--color-text-tertiary)';
                           }}
-                          title="Remove Addon"
-                          aria-label={`Remove ${addon.name}`}
+                          title={settings.interfaceLanguage === 'pt' ? 'Remover addon' : 'Remove Addon'}
+                          aria-label={`${settings.interfaceLanguage === 'pt' ? 'Remover' : 'Remove'} ${addon.name}`}
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -895,7 +886,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
         {/* 5. ADD ADDON */}
         <section>
-          <SectionHeader title="Add Addon" />
+          <SectionHeader title={t(settings.interfaceLanguage, 'Add Addon')} />
           <form
             onSubmit={handleInstallAddon}
             className="overflow-hidden"
@@ -925,10 +916,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 type="submit"
                 disabled={installingAddon || !manifestUrl.trim()}
                 className="min-h-[44px] px-3 inline-flex items-center gap-1.5 type-subheadline font-semibold disabled:opacity-40 shrink-0"
-                style={{ color: 'var(--color-accent)' }}
+                style={{ color: 'var(--color-text-primary)' }}
               >
                 <Plus className="w-4 h-4" />
-                <span>{installingAddon ? 'Adding' : 'Install'}</span>
+                <span>{installingAddon ? t(settings.interfaceLanguage, 'Adding') : t(settings.interfaceLanguage, 'Install')}</span>
               </button>
             </div>
 
@@ -949,7 +940,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
 
         {/* 6. APP */}
         <section>
-          <SectionHeader title="App" />
+          <SectionHeader title={t(settings.interfaceLanguage, 'App')} />
           <div
             className="overflow-hidden"
             style={{
@@ -969,7 +960,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 <IconBadge bg="var(--color-error)">
                   <Trash2 className="w-4 h-4" />
                 </IconBadge>
-                <span className="type-body truncate">Clear Cache</span>
+                <span className="type-body truncate">{t(settings.interfaceLanguage, 'Clear Cache')}</span>
               </div>
               <span
                 className="type-subheadline flex items-center gap-1.5 shrink-0"
@@ -982,12 +973,12 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 {cacheCleared ? (
                   <>
                     <Check className="w-4 h-4" />
-                    <span>Cleared</span>
+                    <span>{t(settings.interfaceLanguage, 'Cleared')}</span>
                   </>
                 ) : clearingCache ? (
                   'Clearing...'
                 ) : (
-                  'Catalogs'
+                  t(settings.interfaceLanguage, 'Catalogs')
                 )}
               </span>
             </button>
@@ -1005,7 +996,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 <IconBadge bg="var(--color-accent)">
                   <Download className="w-4 h-4" />
                 </IconBadge>
-                <span className="type-body truncate">PWA Install</span>
+                <span className="type-body truncate">{t(settings.interfaceLanguage, 'PWA Install')}</span>
               </div>
               <span
                 className="type-subheadline flex items-center gap-1 shrink-0"
@@ -1018,10 +1009,10 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 }}
               >
                 {isStandalone
-                  ? 'Installed'
+                  ? t(settings.interfaceLanguage, 'Installed')
                   : deferredPrompt || isIOS
-                    ? 'Install App'
-                    : 'Browser Ready'}
+                    ? t(settings.interfaceLanguage, 'Install App')
+                    : t(settings.interfaceLanguage, 'Browser Ready')}
                 {(deferredPrompt || isIOS) && !isStandalone && (
                   <ChevronRight className="w-4 h-4" />
                 )}
@@ -1041,7 +1032,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   <IconBadge bg="var(--color-surface-3)">
                     <Info className="w-4 h-4" />
                   </IconBadge>
-                  <span className="type-body truncate">About arc</span>
+                  <span className="type-body truncate">{t(settings.interfaceLanguage, 'About arc')}</span>
                 </div>
                 {showAbout ? (
                   <ChevronUp
@@ -1074,7 +1065,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 <IconBadge bg="var(--color-surface-3)">
                   <span className="type-caption2 font-bold">v</span>
                 </IconBadge>
-                <span className="type-body truncate">Version</span>
+                <span className="type-body truncate">{t(settings.interfaceLanguage, 'Version')}</span>
               </div>
               <span
                 className="type-subheadline tabular-nums shrink-0"
@@ -1099,13 +1090,13 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             }}
           >
             <div className="flex items-center justify-between mb-3">
-              <h3 className="type-title3 font-bold">Install arc on iPhone</h3>
+              <h3 className="type-title3 font-bold">{t(settings.interfaceLanguage, 'Install arc on iPhone')}</h3>
               <button
                 type="button"
                 onClick={() => setShowIOSGuide(false)}
                 className="w-11 h-11 -mr-2 flex items-center justify-center rounded-full"
                 style={{ color: 'var(--color-text-secondary)' }}
-                aria-label="Close install instructions"
+                aria-label={t(settings.interfaceLanguage, 'Close install instructions')}
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1114,7 +1105,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               className="type-subheadline mb-4"
               style={{ color: 'var(--color-text-secondary)' }}
             >
-              Add arc to your Home Screen for edge-to-edge full-screen playback.
+              {t(settings.interfaceLanguage, 'Add arc to your Home Screen for edge-to-edge full-screen playback.')}
             </p>
             <div
               className="space-y-3 p-4 mb-5 type-subheadline"
@@ -1126,16 +1117,16 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               <div className="flex items-center gap-3">
                 <Share
                   className="w-4 h-4 shrink-0"
-                  style={{ color: 'var(--color-accent)' }}
+                  style={{ color: 'var(--color-text-primary)' }}
                 />
-                <span>1. Tap the Share icon in Safari.</span>
+                <span>{t(settings.interfaceLanguage, '1. Tap the Share icon in Safari.')}</span>
               </div>
               <div className="flex items-center gap-3">
                 <PlusSquare
                   className="w-4 h-4 shrink-0"
-                  style={{ color: 'var(--color-accent)' }}
+                  style={{ color: 'var(--color-text-primary)' }}
                 />
-                <span>2. Choose Add to Home Screen.</span>
+                <span>{t(settings.interfaceLanguage, '2. Choose Add to Home Screen.')}</span>
               </div>
             </div>
             <button
@@ -1143,7 +1134,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               onClick={() => setShowIOSGuide(false)}
               className="arc-pill arc-pill-primary w-full"
             >
-              Done
+              {t(settings.interfaceLanguage, 'Done')}
             </button>
           </div>
         </div>

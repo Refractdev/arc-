@@ -16,8 +16,11 @@ const STORE_CACHE = 'catalogCache';
 const STORE_SETTINGS = 'settings';
 
 export const CINEMETA_URL = 'https://v3-cinemeta.strem.io';
+export const FENIXFLIX_MANIFEST_URL = 'https://fenixflix.fenixhub.online/qualities=4k,1080p,720p,sd%7Caudio=dublado,legendado%7Ccatalogs=populares_movie,populares_series,sazonal_movie,episodios_novos%7Cfallback=1/manifest.json';
+export const FROSTSTREAM_MANIFEST_URL = 'https://froststream.cc/manifest.json';
 
 export const DEFAULT_SETTINGS: AppSettings = {
+  interfaceLanguage: 'en',
   defaultQuality: '1080p',
   autoPlayNext: true,
   subtitleSize: 'medium',
@@ -78,6 +81,57 @@ export const DEFAULT_ADDONS: AddonManifest[] = [
     catalogs: [],
     enabled: true,
     isOfficial: false,
+  },
+  {
+    id: 'com.fenixflix',
+    name: 'FenixFlix',
+    version: '1.3.3',
+    description: 'Filmes, séries, novelas, doramas e animes dublados e legendados em português.',
+    transportUrl: FENIXFLIX_MANIFEST_URL,
+    logo: 'https://files.catbox.moe/mtoh35.png',
+    resources: ['stream', 'catalog', { name: 'meta', types: ['movie', 'series', 'anime'] }],
+    types: ['movie', 'series', 'anime'],
+    catalogs: [
+      { type: 'movie', id: 'populares_fenix', name: 'Filmes Populares' },
+      { type: 'series', id: 'populares_fenix', name: 'Séries Populares' },
+      { type: 'movie', id: 'sazonal_fenix', name: 'Datas Especiais' },
+      { type: 'series', id: 'episodios_novos', name: 'Novos Episódios' },
+    ],
+    enabled: true,
+  },
+  {
+    id: 'com.froststream',
+    name: 'FrostStream',
+    version: '2.4.0',
+    description: 'Portuguese-language movie and series streams, with additional live TV catalogs.',
+    transportUrl: FROSTSTREAM_MANIFEST_URL,
+    logo: 'https://i.imgur.com/yuG0ZIU.jpeg',
+    resources: ['catalog', 'meta', 'stream'],
+    types: ['movie', 'series', 'tv'],
+    catalogs: [],
+    enabled: true,
+  },
+  {
+    id: 'pw.ers.netflix-catalog',
+    name: 'Streaming Catalogs',
+    version: '1.1.1',
+    description: 'Catálogos de filmes e séries de Netflix, Apple TV+, Prime Video, Disney+ e HBO Max.',
+    transportUrl: 'https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club/manifest.json',
+    resources: ['catalog'],
+    types: ['movie', 'series'],
+    catalogs: [
+      { type: 'movie', id: 'nfx', name: 'Netflix' },
+      { type: 'series', id: 'nfx', name: 'Netflix' },
+      { type: 'movie', id: 'atp', name: 'Apple TV+' },
+      { type: 'series', id: 'atp', name: 'Apple TV+' },
+      { type: 'movie', id: 'amp', name: 'Prime Video' },
+      { type: 'series', id: 'amp', name: 'Prime Video' },
+      { type: 'movie', id: 'dnp', name: 'Disney+' },
+      { type: 'series', id: 'dnp', name: 'Disney+' },
+      { type: 'movie', id: 'hbm', name: 'HBO Max' },
+      { type: 'series', id: 'hbm', name: 'HBO Max' },
+    ],
+    enabled: true,
   },
   {
     id: 'org.stremio.opensubtitlesv3',
@@ -251,6 +305,52 @@ export async function getAddons(): Promise<AddonManifest[]> {
               addons.push(torrentioDef);
             }
           }
+          const hasFenixFlix = addons.some((a) => a.id === 'com.fenixflix');
+          if (!hasFenixFlix) {
+            const fenixFlix = DEFAULT_ADDONS.find((a) => a.id === 'com.fenixflix');
+            if (fenixFlix) {
+              await saveAddon(fenixFlix);
+              addons.push(fenixFlix);
+            }
+          }
+          const hasFrostStream = addons.some((a) => a.id === 'com.froststream');
+          if (!hasFrostStream) {
+            const frostStream = DEFAULT_ADDONS.find((a) => a.id === 'com.froststream');
+            if (frostStream) {
+              await saveAddon(frostStream);
+              addons.push(frostStream);
+            }
+          } else {
+            const currentFrostStream = addons.find((a) => a.id === 'com.froststream');
+            const currentManifestUrl = currentFrostStream?.transportUrl || '';
+            if (currentFrostStream && currentManifestUrl.includes('cloutteam.com')) {
+              const currentIndex = addons.findIndex((a) => a.id === 'com.froststream');
+              const updatedFrostStream = {
+                ...currentFrostStream,
+                ...DEFAULT_ADDONS.find((a) => a.id === 'com.froststream'),
+              };
+              await saveAddon(updatedFrostStream);
+              addons[currentIndex] = updatedFrostStream;
+            }
+          }
+          const streamingCatalogDef = DEFAULT_ADDONS.find((a) => a.id === 'pw.ers.netflix-catalog');
+          const currentStreamingCatalogs = addons.find((a) => a.id === 'pw.ers.netflix-catalog');
+          if (streamingCatalogDef && !currentStreamingCatalogs) {
+            await saveAddon(streamingCatalogDef);
+            addons.push(streamingCatalogDef);
+          } else if (streamingCatalogDef && currentStreamingCatalogs && currentStreamingCatalogs.catalogs.length === 0) {
+            const updatedStreamingCatalogs = {
+              ...currentStreamingCatalogs,
+              name: streamingCatalogDef.name,
+              version: streamingCatalogDef.version,
+              description: streamingCatalogDef.description,
+              resources: streamingCatalogDef.resources,
+              types: streamingCatalogDef.types,
+              catalogs: streamingCatalogDef.catalogs,
+            };
+            await saveAddon(updatedStreamingCatalogs);
+            addons[addons.findIndex((a) => a.id === 'pw.ers.netflix-catalog')] = updatedStreamingCatalogs;
+          }
         }
         resolve(addons);
       };
@@ -332,6 +432,44 @@ interface CachedCatalogRecord {
   updatedAt: number;
 }
 
+interface CachedArtworkRecord {
+  key: string;
+  artworkUrl?: string;
+  items?: MediaItem[];
+  updatedAt: number;
+}
+
+const artworkCacheKey = (id: string, type: string, variant: 'poster' | 'backdrop') =>
+  `artwork:${type}:${variant}:${id}`;
+
+export async function getCachedArtwork(id: string, type: string, variant: 'poster' | 'backdrop'): Promise<string | null> {
+  try {
+    const db = await openDB();
+    return await new Promise((resolve) => {
+      const request = db.transaction(STORE_CACHE, 'readonly').objectStore(STORE_CACHE).get(artworkCacheKey(id, type, variant));
+      request.onsuccess = () => resolve((request.result as CachedArtworkRecord | undefined)?.artworkUrl || null);
+      request.onerror = () => resolve(null);
+    });
+  } catch { return null; }
+}
+
+export async function setCachedArtwork(id: string, type: string, variant: 'poster' | 'backdrop', artworkUrl: string): Promise<void> {
+  try {
+    const db = await openDB();
+    await new Promise<void>((resolve) => {
+      const transaction = db.transaction(STORE_CACHE, 'readwrite');
+      const store = transaction.objectStore(STORE_CACHE);
+      const key = artworkCacheKey(id, type, variant);
+      const request = store.get(key);
+      request.onsuccess = () => {
+        store.put({ ...(request.result || {}), key, artworkUrl, updatedAt: Date.now() });
+        resolve();
+      };
+      request.onerror = () => resolve();
+    });
+  } catch { /* Artwork remains available from its live URL. */ }
+}
+
 export async function getCachedCatalog(key: string): Promise<MediaItem[] | null> {
   try {
     const db = await openDB();
@@ -356,7 +494,7 @@ export async function setCachedCatalog(key: string, items: MediaItem[]): Promise
     return new Promise((resolve) => {
       const transaction = db.transaction(STORE_CACHE, 'readwrite');
       const store = transaction.objectStore(STORE_CACHE);
-      store.put({ key, items: items.slice(0, 40), updatedAt: Date.now() });
+      store.put({ key, items, updatedAt: Date.now() });
       resolve();
     });
   } catch {

@@ -1,5 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Film } from 'lucide-react';
+import type { MediaType } from '../types';
+import { fetchMetaDetails } from '../services/addonService';
+import { getCachedArtwork, setCachedArtwork } from '../services/storage';
 
 interface MediaImageProps {
   src?: string;
@@ -10,6 +13,8 @@ interface MediaImageProps {
   fallbackSubtitle?: string;
   variant?: 'poster' | 'backdrop' | 'logo';
   priority?: 'high' | 'auto';
+  mediaId?: string;
+  mediaType?: MediaType;
 }
 
 // Track URLs that have already decoded cleanly in this session so re-renders render at 0ms
@@ -25,7 +30,7 @@ function normalizeImgUrl(raw?: string): string | undefined {
   return undefined;
 }
 
-function buildCandidates(src?: string, fallbackSrc?: string): string[] {
+function buildCandidates(src?: string, fallbackSrc?: string, mediaId?: string, variant: 'poster' | 'backdrop' | 'logo' = 'poster'): string[] {
   const list: string[] = [];
   const pushUnique = (u?: string) => {
     const normalized = normalizeImgUrl(u);
@@ -46,7 +51,18 @@ function buildCandidates(src?: string, fallbackSrc?: string): string[] {
     pushUnique(primary.replace('/background/large/', '/background/medium/'));
   }
 
-  pushUnique(fallbackSrc);
+  const resolvedId = mediaId || primary?.match(/images\.metahub\.space\/(?:poster|background)\/(?:small|medium|large)\/([^/]+)\//)?.[1];
+  if (resolvedId) {
+    if (variant === 'backdrop') {
+      pushUnique(`https://images.metahub.space/background/large/${encodeURIComponent(resolvedId)}/img`);
+      pushUnique(`https://images.metahub.space/background/medium/${encodeURIComponent(resolvedId)}/img`);
+    } else if (variant === 'poster') {
+      pushUnique(`https://images.metahub.space/poster/small/${encodeURIComponent(resolvedId)}/img`);
+      pushUnique(`https://images.metahub.space/poster/medium/${encodeURIComponent(resolvedId)}/img`);
+    }
+  }
+
+  if (variant !== 'poster' || normalizeImgUrl(fallbackSrc)?.includes('/poster/')) pushUnique(fallbackSrc);
   return list;
 }
 
@@ -59,34 +75,75 @@ export const MediaImage: React.FC<MediaImageProps> = ({
   fallbackSubtitle,
   variant = 'poster',
   priority = 'auto',
+  mediaId,
+  mediaType = 'movie',
 }) => {
   const imgRef = useRef<HTMLImageElement | null>(null);
-  const candidates = useMemo(
-    () => buildCandidates(src, fallbackSrc),
-    [src, fallbackSrc]
+  const baseCandidates = useMemo(
+    () => buildCandidates(src, fallbackSrc, mediaId, variant),
+    [src, fallbackSrc, mediaId, variant]
   );
-
+  const [metadataCandidate, setMetadataCandidate] = useState<string | null>(null);
+  const candidates = useMemo(
+    () => metadataCandidate && !baseCandidates.includes(metadataCandidate) ? [...baseCandidates, metadataCandidate] : baseCandidates,
+    [baseCandidates, metadataCandidate]
+  );
   const [candidateIdx, setCandidateIdx] = useState(0);
+  const [needsMetadata, setNeedsMetadata] = useState(false);
+  const metadataTriedRef = useRef(false);
   const currentUrl = candidates[candidateIdx];
 
-  const [hasError, setHasError] = useState(() => candidates.length === 0);
+  const [hasError, setHasError] = useState(false);
   const [loaded, setLoaded] = useState(() =>
     Boolean(currentUrl && loadedImageUrls.has(currentUrl))
   );
 
   useEffect(() => {
+    setMetadataCandidate(null);
     setCandidateIdx(0);
-    if (candidates.length === 0) {
-      setHasError(true);
+    setNeedsMetadata(false);
+    metadataTriedRef.current = false;
+    if (baseCandidates.length === 0) {
+      setHasError(false);
       setLoaded(false);
     } else {
       setHasError(false);
-      setLoaded(loadedImageUrls.has(candidates[0]));
+      setLoaded(loadedImageUrls.has(baseCandidates[0]));
     }
-  }, [candidates]);
+  }, [baseCandidates]);
+
+  useEffect(() => {
+    if (!needsMetadata || metadataTriedRef.current || !mediaId) return;
+    let active = true;
+    metadataTriedRef.current = true;
+    const resolve = async () => {
+      const cached = await getCachedArtwork(mediaId, mediaType, variant === 'backdrop' ? 'backdrop' : 'poster');
+      let url = normalizeImgUrl(cached || undefined);
+      if (!url) {
+        const meta = await fetchMetaDetails(mediaId, mediaType);
+        url = normalizeImgUrl(variant === 'backdrop' ? meta?.background || meta?.poster : meta?.poster);
+        if (url) await setCachedArtwork(mediaId, mediaType, variant === 'backdrop' ? 'backdrop' : 'poster', url);
+      }
+      if (!active) return;
+      if (url && !baseCandidates.includes(url)) {
+        setMetadataCandidate(url);
+        setCandidateIdx(baseCandidates.length);
+        setNeedsMetadata(false);
+      } else {
+        setNeedsMetadata(false);
+        setHasError(true);
+      }
+    };
+    void resolve();
+    return () => { active = false; };
+  }, [needsMetadata, mediaId, mediaType, variant, baseCandidates]);
 
   useEffect(() => {
     if (!currentUrl) {
+      if (mediaId && !metadataTriedRef.current) {
+        setNeedsMetadata(true);
+        return;
+      }
       setHasError(true);
       setLoaded(false);
       return;
@@ -117,13 +174,15 @@ export const MediaImage: React.FC<MediaImageProps> = ({
         setLoaded(true);
       } else if (candidateIdx + 1 < candidates.length) {
         setCandidateIdx((prev) => prev + 1);
+      } else if (mediaId && !metadataTriedRef.current) {
+        setNeedsMetadata(true);
       } else {
         setHasError(true);
       }
     }, 10000);
 
     return () => window.clearTimeout(stallTimer);
-  }, [currentUrl, candidateIdx, candidates.length]);
+  }, [currentUrl, candidateIdx, candidates.length, mediaId]);
 
   const handleLoad = () => {
     if (currentUrl) {
@@ -137,6 +196,9 @@ export const MediaImage: React.FC<MediaImageProps> = ({
     if (candidateIdx + 1 < candidates.length) {
       setCandidateIdx((prev) => prev + 1);
       setLoaded(false);
+    } else if (mediaId && !metadataTriedRef.current) {
+      setNeedsMetadata(true);
+      setHasError(false);
     } else {
       setHasError(true);
     }
@@ -147,20 +209,13 @@ export const MediaImage: React.FC<MediaImageProps> = ({
 
     return (
       <div
-        className={`flex flex-col items-center justify-center text-center p-3 select-none ${className}`}
+        className={`arc-image-failed pointer-events-none flex flex-col items-center justify-center text-center p-3 select-none ${className}`}
         style={{
           backgroundColor: 'var(--color-surface-1)',
+          aspectRatio: variant === 'poster' ? '2 / 3' : undefined,
         }}
       >
-        <div
-          className="w-10 h-10 rounded-full flex items-center justify-center mb-2"
-          style={{
-            backgroundColor: 'var(--color-surface-2)',
-            color: 'var(--color-text-secondary)',
-          }}
-        >
-          <Film className="w-5 h-5" />
-        </div>
+        <Film className="mb-2 h-[18px] w-[18px] opacity-50" aria-hidden="true" />
         {fallbackTitle && (
           <p
             className="type-caption font-semibold line-clamp-2 leading-tight px-1"
@@ -183,8 +238,8 @@ export const MediaImage: React.FC<MediaImageProps> = ({
 
   return (
     <div
-      className={`relative overflow-hidden ${className}`}
-      style={{ backgroundColor: 'var(--color-surface-1)' }}
+      className={`relative overflow-hidden pointer-events-none ${className}`}
+      style={{ backgroundColor: 'var(--color-surface-1)', aspectRatio: variant === 'poster' ? '2 / 3' : undefined }}
     >
       <img
         ref={imgRef}
@@ -196,7 +251,7 @@ export const MediaImage: React.FC<MediaImageProps> = ({
         fetchPriority={priority === 'high' ? 'high' : 'auto'}
         onLoad={handleLoad}
         onError={handleError}
-        className={`w-full h-full object-cover transition-opacity duration-150 ${
+        className={`w-full h-full ${variant === 'logo' ? 'object-contain' : 'object-cover'} object-center transition-opacity duration-150 ${
           loaded ? 'opacity-100' : 'opacity-0'
         }`}
       />
@@ -204,3 +259,4 @@ export const MediaImage: React.FC<MediaImageProps> = ({
     </div>
   );
 };
+

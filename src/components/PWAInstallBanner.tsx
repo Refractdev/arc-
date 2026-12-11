@@ -61,7 +61,7 @@ export const PWAInstallButton: React.FC = () => {
         >
           <Download
             className="w-4 h-4"
-            style={{ color: 'var(--color-accent)' }}
+            style={{ color: 'var(--color-text-primary)' }}
           />
           <span>Install</span>
         </button>
@@ -108,7 +108,7 @@ export const PWAInstallButton: React.FC = () => {
                 <div className="flex items-center gap-3">
                   <Share
                     className="w-4 h-4 shrink-0"
-                    style={{ color: 'var(--color-accent)' }}
+                    style={{ color: 'var(--color-text-primary)' }}
                   />
                   <span>
                     1. Tap the <strong>Share</strong> button in Safari.
@@ -117,7 +117,7 @@ export const PWAInstallButton: React.FC = () => {
                 <div className="flex items-center gap-3">
                   <PlusSquare
                     className="w-4 h-4 shrink-0"
-                    style={{ color: 'var(--color-accent)' }}
+                    style={{ color: 'var(--color-text-primary)' }}
                   />
                   <span>
                     2. Tap <strong>Add to Home Screen</strong>.

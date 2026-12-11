@@ -213,7 +213,8 @@ function parseYear(raw: unknown): number {
     const match = raw.match(/\d{4}/);
     if (match) return parseInt(match[0], 10);
   }
-  return 2024;
+  // A made-up fallback year is worse than a missing one, especially for upcoming titles.
+  return 0;
 }
 
 function parsePeopleList(raw: unknown): string | undefined {
@@ -471,7 +472,9 @@ export async function fetchCatalogPage(
   }
 
   // 2. Stale-while-revalidate from IndexedDB (< 5ms)
-  if (!options?.skip && !options?.search) {
+  // Streaming Catalogs' older IndexedDB entries were capped at 40 items.
+  // Always ask it for the current provider list instead of returning that partial cache.
+  if (!options?.skip && !options?.search && options?.sourceName !== 'Streaming Catalogs') {
     const cached = await getCachedCatalog(cacheKey);
     if (cached && cached.length > 0) {
       memoryCatalogCache.set(cacheKey, { items: cached, ts: Date.now() });
@@ -487,7 +490,7 @@ export async function fetchCatalogPage(
   }
 
   // 4. Instant offline/timeout fallback
-  if (!options?.skip) {
+  if (!options?.skip && (!options?.sourceName || options.sourceName === 'Cinemeta')) {
     return FALLBACK_MEDIA.filter((item) => {
       if (
         type !== 'all' &&
@@ -517,6 +520,16 @@ export async function fetchCatalogPage(
   return [];
 }
 
+export async function fetchServiceCatalogs(addon: AddonManifest, serviceId: string): Promise<MediaItem[]> {
+  const catalogs = (addon.catalogs || []).filter((catalog) => catalog.id === serviceId);
+  const pages = await Promise.all(catalogs.map((catalog) => fetchCatalogPage(
+    getBaseUrl(addon.transportUrl), catalog.type, catalog.id, { sourceName: addon.name }
+  )));
+  const unique = new Map<string, MediaItem>();
+  pages.flat().forEach((item) => unique.set(item.id, item));
+  return Array.from(unique.values());
+}
+
 export function getCatalogPageCachedSync(
   baseUrl: string,
   type: string,
@@ -543,10 +556,17 @@ export async function fetchHomeSections(
     .map((a) => `${a.id}:${a.transportUrl}`)
     .join('|');
 
+  const hasStreamingCatalogAddon = enabledAddons.some(
+    (addon) => addon.enabled && addon.id === 'pw.ers.netflix-catalog'
+  );
+  const cachedStreamingCatalogs = memoryHomeCache?.data.sections.some(
+    (section) => section.addonName.toLowerCase().includes('streaming catalogs') && section.items.length > 0
+  );
   if (
     memoryHomeCache &&
     memoryHomeCache.key === cacheKey &&
-    Date.now() - memoryHomeCache.ts < CACHE_TTL_MS
+    Date.now() - memoryHomeCache.ts < CACHE_TTL_MS &&
+    (!hasStreamingCatalogAddon || cachedStreamingCatalogs)
   ) {
     return memoryHomeCache.data;
   }
@@ -657,7 +677,9 @@ export async function fetchHomeSections(
           catalogId: cat.id,
           addonName: addon.name,
           addonUrl: base,
-          items: items.slice(0, 24),
+          // Streaming Catalogs already returns its full catalog response here.
+          // Keep every item so the service screens are not artificially capped at 24.
+          items,
         });
       }
     }
@@ -709,7 +731,10 @@ export async function fetchHomeSections(
 
   for (const addon of customCatalogAddons) {
     const base = getBaseUrl(addon.transportUrl);
-    for (const cat of addon.catalogs.slice(0, 2)) {
+    const catalogsToLoad = addon.id === 'pw.ers.netflix-catalog'
+      ? addon.catalogs
+      : addon.catalogs.slice(0, 2);
+    for (const cat of catalogsToLoad) {
       const key = `${addon.id}:${cat.type}:${cat.id}`;
       tasks.push(
         fetchCatalogPage(base, cat.type, cat.id, { sourceName: addon.name }).then((items) => {
@@ -901,7 +926,7 @@ export async function fetchPersonalizedRecommendations(
   const sig = [
     watchHistory.slice(0, 5).map((h) => h.mediaId).join(','),
     searchHistory.slice(0, 3).map((s) => s.query.toLowerCase()).join(','),
-    library.slice(0, 4).map((l) => l.mediaId).join(','),
+    library.slice(0, 8).map((l) => `${l.mediaId}:${l.favorite ? 'liked' : 'saved'}:${l.genres.join(',')}`).join(','),
   ].join('|');
 
   const cached = memoryRecoCache.get(sig);
@@ -1014,8 +1039,13 @@ export async function fetchPersonalizedRecommendations(
   if (combined.length === 0) return null;
 
   let reason = 'Tailored to your taste';
-  if (watchHistory.length > 0 && searchHistory.length > 0) {
+  const hasFavorites = library.some((entry) => entry.favorite);
+  if (hasFavorites && searchHistory.length > 0) {
+    reason = 'Based on your searches & favorites';
+  } else if (watchHistory.length > 0 && searchHistory.length > 0) {
     reason = 'Based on your watches & searches';
+  } else if (hasFavorites) {
+    reason = 'Inspired by what you liked';
   } else if (watchHistory.length > 0) {
     reason = `Because you watched ${watchHistory[0].title}`;
   } else if (searchHistory.length > 0) {
@@ -1028,15 +1058,19 @@ export async function fetchPersonalizedRecommendations(
   return { reason, items: combined };
 }
 
-function inferStreamType(url: string, title = ''): StreamSource['type'] {
+function inferStreamType(
+  url: string,
+  title = '',
+  hints?: { notWebReady?: boolean; filename?: string }
+): 'HLS' | 'MP4' | 'WEBM' | null {
   const lower = url.toLowerCase();
-  const titleLower = title.toLowerCase();
+  const titleLower = `${title} ${hints?.filename || ''}`.toLowerCase();
   if (lower.includes('.m3u8') || titleLower.includes('hls')) return 'HLS';
   if (lower.includes('.webm')) return 'WEBM';
-  if (lower.includes('.mp4') || lower.includes('.m4v') || lower.includes('.mkv')) {
+  if (lower.includes('.mp4') || lower.includes('.m4v') || hints?.notWebReady) {
     return 'MP4';
   }
-  return 'HLS';
+  return null;
 }
 
 function inferQuality(title = ''): string {
@@ -1064,109 +1098,13 @@ function parseTorrentMetadata(rawTitle: string): {
   };
 }
 
-export function buildWebStreamSources(
-  item: MediaItem,
-  season?: number,
-  episode?: number
-): StreamSource[] {
-  const queryType = item.type === 'anime' ? 'series' : item.type;
-  const imdbId = item.imdbId || (item.id.startsWith('tt') ? item.id : undefined);
-  const isSeriesEpisode =
-    queryType === 'series' && season !== undefined && episode !== undefined;
-  const epSeason = season || 1;
-  const epNum = episode || 1;
-
-  const webSources: StreamSource[] = [];
-
-  if (item.moviedbId) {
-    const vidlinkUrl =
-      queryType === 'series'
-        ? `https://vidlink.pro/tv/${item.moviedbId}/${epSeason}/${epNum}?primaryColor=FFFFFF&secondaryColor=A1A1AA&autoplay=true`
-        : `https://vidlink.pro/movie/${item.moviedbId}?primaryColor=FFFFFF&secondaryColor=A1A1AA&autoplay=true`;
-    webSources.push({
-      id: 'source-vidlink',
-      title: isSeriesEpisode
-        ? `${item.title} · S${epSeason} E${epNum} (Source 1)`
-        : `${item.title} (Source 1)`,
-      name: 'Source 1 · VidLink HD',
-      url: vidlinkUrl,
-      addonName: 'arc Web Stream',
-      quality: '1080p',
-      type: 'EMBED',
-    });
-  }
-
-  if (imdbId) {
-    const vidsrcPmUrl =
-      queryType === 'series'
-        ? `https://vidsrc.pm/embed/tv/${imdbId}/${epSeason}/${epNum}`
-        : `https://vidsrc.pm/embed/movie/${imdbId}`;
-    webSources.push({
-      id: 'source-vidsrc-pm',
-      title: isSeriesEpisode
-        ? `${item.title} · S${epSeason} E${epNum} (Source 2)`
-        : `${item.title} (Source 2)`,
-      name: 'Source 2 · VidSrc Server',
-      url: vidsrcPmUrl,
-      addonName: 'arc Web Stream',
-      quality: '1080p',
-      type: 'EMBED',
-    });
-
-    const embedSuUrl =
-      queryType === 'series'
-        ? `https://embed.su/embed/tv/${imdbId}/${epSeason}/${epNum}`
-        : `https://embed.su/embed/movie/${imdbId}`;
-    webSources.push({
-      id: 'source-embedsu',
-      title: isSeriesEpisode
-        ? `${item.title} · S${epSeason} E${epNum} (Source 3)`
-        : `${item.title} (Source 3)`,
-      name: 'Source 3 · Multi-Mirror',
-      url: embedSuUrl,
-      addonName: 'arc Web Stream',
-      quality: '1080p',
-      type: 'EMBED',
-    });
-
-    const autoEmbedUrl =
-      queryType === 'series'
-        ? `https://autoembed.co/tv/imdb/${imdbId}-${epSeason}-${epNum}`
-        : `https://autoembed.co/movie/imdb/${imdbId}`;
-    webSources.push({
-      id: 'source-autoembed',
-      title: isSeriesEpisode
-        ? `${item.title} · S${epSeason} E${epNum} (Source 4)`
-        : `${item.title} (Source 4)`,
-      name: 'Source 4 · AutoEmbed',
-      url: autoEmbedUrl,
-      addonName: 'arc Web Stream',
-      quality: '1080p',
-      type: 'EMBED',
-    });
-  }
-
-  if (item.trailerYouTubeId) {
-    webSources.push({
-      id: 'source-trailer',
-      title: `${item.title} — Official Trailer`,
-      name: 'Official Trailer',
-      url: `https://www.youtube-nocookie.com/embed/${item.trailerYouTubeId}?autoplay=1&playsinline=1`,
-      addonName: 'Official Trailer',
-      quality: '1080p',
-      type: 'YOUTUBE',
-    });
-  }
-
-  return webSources;
-}
-
 export async function resolveStreams(
   item: MediaItem,
   enabledAddons: AddonManifest[],
   settings?: AppSettings,
   season?: number,
-  episode?: number
+  episode?: number,
+  onProgress?: (streams: StreamSource[]) => void
 ): Promise<StreamSource[]> {
   const queryType = item.type === 'anime' ? 'series' : item.type;
   const imdbId = item.imdbId || (item.id.startsWith('tt') ? item.id : undefined);
@@ -1174,18 +1112,23 @@ export async function resolveStreams(
   const isSeriesEpisode =
     queryType === 'series' && season !== undefined && episode !== undefined;
   const videoId = isSeriesEpisode ? `${targetId}:${season}:${episode}` : targetId;
-  const streamCacheKey = `${queryType}:${videoId}:${settings?.streamingServerUrl || ''}:${settings?.debridProvider || 'none'}`;
+  const addonSignature = enabledAddons
+    .filter((addon) => addon.enabled)
+    .map((addon) => `${addon.id}:${addon.transportUrl}`)
+    .sort()
+    .join('|');
+  const streamCacheKey = `${queryType}:${videoId}:${addonSignature}:${settings?.streamingServerUrl || ''}:${settings?.debridProvider || 'none'}:${settings?.defaultQuality || '1080p'}`;
 
   const mem = memoryStreamsCache.get(streamCacheKey);
   if (mem && Date.now() - mem.ts < CACHE_TTL_MS) {
+    onProgress?.(mem.streams);
     return mem.streams;
   }
 
   const directStreams: StreamSource[] = [];
-  const torrentStreams: StreamSource[] = [];
-  const serverBase = settings?.streamingServerUrl
-    ? settings.streamingServerUrl.trim().replace(/\/+$/, '')
-    : '';
+  const serverBase =
+    settings?.streamingServerUrl.trim().replace(/\/+$/, '') ||
+    'http://127.0.0.1:11470';
 
   const streamAddons = enabledAddons.filter((addon) => {
     if (!addon.enabled) return false;
@@ -1194,15 +1137,41 @@ export async function resolveStreams(
     );
   });
 
+  const rankStreams = (streams: StreamSource[]) => {
+    const preferred = settings?.defaultQuality || '1080p';
+    const qualityRank = (quality: string) => {
+      if (quality === '4K') return 4;
+      if (quality === '1080p') return 3;
+      if (quality === '720p') return 2;
+      if (quality === '480p') return 1;
+      return 0;
+    };
+    const ranked = [
+      ...streams.filter((stream) => !stream.infoHash),
+      ...streams.filter((stream) => stream.infoHash).slice(0, 15),
+    ];
+    ranked.sort((a, b) => {
+      if (preferred === 'Auto') {
+        const seedDiff = (b.seeders || 0) - (a.seeders || 0);
+        if (seedDiff !== 0) return seedDiff;
+        return qualityRank(b.quality) - qualityRank(a.quality);
+      }
+      const aPref = a.quality === preferred ? 1 : 0;
+      const bPref = b.quality === preferred ? 1 : 0;
+      if (aPref !== bPref) return bPref - aPref;
+      return (b.seeders || 0) - (a.seeders || 0);
+    });
+    return ranked;
+  };
+
   await Promise.all(
     streamAddons.map(async (addon) => {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 7000);
       try {
         const base = getBaseUrl(addon.transportUrl);
         const url = `${base}/stream/${encodeURIComponent(queryType)}/${encodeURIComponent(videoId)}.json`;
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 3000);
         const res = await fetch(url, { signal: controller.signal });
-        clearTimeout(timeout);
 
         if (!res.ok) return;
         const data = await res.json();
@@ -1212,8 +1181,26 @@ export async function resolveStreams(
             const headerName = s.name ? String(s.name).replace(/\n/g, ' · ') : addon.name;
             const quality = inferQuality(`${headerName} ${rawTitle}`);
             const meta = parseTorrentMetadata(rawTitle);
+            const streamSubtitles = Array.isArray(s.subtitles)
+              ? (s.subtitles as Record<string, unknown>[])
+                  .filter((sub) => typeof sub.url === 'string' && /^https?:\/\//i.test(String(sub.url)))
+                  .map((sub, subIdx) => ({
+                    id: String(sub.id || `${addon.id}-${idx}-${subIdx}`),
+                    lang: String(sub.lang || 'en'),
+                    url: String(sub.url),
+                    label: String(sub.lang || 'Subtitle').toUpperCase(),
+                  }))
+              : undefined;
 
             if (typeof s.url === 'string' && /^https?:\/\//i.test(s.url)) {
+              const behaviorHints = s.behaviorHints && typeof s.behaviorHints === 'object'
+                ? s.behaviorHints as { notWebReady?: boolean; filename?: string }
+                : undefined;
+              // Some addons (including FenixFlix) return signed, extensionless MP4
+              // URLs and mark them notWebReady. They are still playable by the
+              // browser's native video element; dropping them here hid every source.
+              const streamType = inferStreamType(s.url, rawTitle, behaviorHints);
+              if (!streamType) return;
               directStreams.push({
                 id: `${addon.id}-url-${idx}`,
                 title: meta.cleanTitle,
@@ -1221,71 +1208,48 @@ export async function resolveStreams(
                 url: s.url,
                 addonName: addon.name,
                 quality,
-                type: inferStreamType(s.url, rawTitle),
+                type: streamType,
                 size: meta.size,
                 seeders: meta.seeders,
-                subtitles: Array.isArray(s.subtitles)
-                  ? (s.subtitles as Record<string, unknown>[]).map((sub, subIdx) => ({
-                      id: String(sub.id || subIdx),
-                      lang: String(sub.lang || 'en'),
-                      url: String(sub.url || ''),
-                      label: String(sub.lang || 'Subtitle').toUpperCase(),
-                    }))
-                  : undefined,
+                subtitles: streamSubtitles,
               });
             } else if (typeof s.infoHash === 'string' && s.infoHash.length > 10) {
               const infoHash = s.infoHash;
-              const fileIdx = typeof s.fileIdx === 'number' ? s.fileIdx : 0;
+              // Stremio uses -1 when an addon does not specify a file index;
+              // the streaming server then selects the largest media file.
+              const fileIdx = typeof s.fileIdx === 'number' ? s.fileIdx : -1;
 
-              if (serverBase) {
-                directStreams.push({
-                  id: `${addon.id}-srv-${idx}`,
-                  title: meta.cleanTitle,
-                  name: `${headerName} (Streaming Server)`,
-                  url: `${serverBase}/${infoHash}/${fileIdx}`,
-                  addonName: `${addon.name} · Local Server`,
-                  quality,
-                  type: 'MP4',
-                  size: meta.size,
-                  seeders: meta.seeders,
-                  infoHash,
-                  fileIdx,
-                });
-              } else {
-                torrentStreams.push({
-                  id: `${addon.id}-tor-${idx}`,
-                  title: meta.cleanTitle,
-                  name: headerName,
-                  url: `magnet:?xt=urn:btih:${infoHash}&dn=${encodeURIComponent(item.title)}`,
-                  addonName: addon.name,
-                  quality,
-                  type: 'TORRENT',
-                  size: meta.size,
-                  seeders: meta.seeders,
-                  infoHash,
-                  fileIdx,
-                });
-              }
+              directStreams.push({
+                id: `${addon.id}-srv-${idx}`,
+                title: meta.cleanTitle,
+                name: headerName,
+                url: `${serverBase}/${infoHash}/${fileIdx}`,
+                addonName: addon.name,
+                quality,
+                type: 'MP4',
+                size: meta.size,
+                seeders: meta.seeders,
+                infoHash,
+                fileIdx,
+                subtitles: streamSubtitles,
+              });
             }
           });
         }
       } catch {
         // Stream addon failed
+      } finally {
+        clearTimeout(timeout);
+        // Publish each provider's results immediately. Slow addons continue in
+        // the background while the player can already start the first source.
+        if (directStreams.length > 0) onProgress?.(rankStreams([...directStreams]));
       }
     })
   );
 
-  // Sort direct streams by preferred quality
-  const preferred = settings?.defaultQuality || '1080p';
-  directStreams.sort((a, b) => {
-    const aPref = a.quality === preferred ? 1 : 0;
-    const bPref = b.quality === preferred ? 1 : 0;
-    if (aPref !== bPref) return bPref - aPref;
-    return (b.seeders || 0) - (a.seeders || 0);
-  });
+  // Rank all direct and torrent-backed sources for automatic playback.
+  const combined = rankStreams(directStreams);
 
-  const webSources = buildWebStreamSources(item, season, episode);
-  const combined = [...directStreams, ...webSources, ...torrentStreams.slice(0, 15)];
   memoryStreamsCache.set(streamCacheKey, { streams: combined, ts: Date.now() });
   return combined;
 }
@@ -1332,12 +1296,12 @@ export async function fetchSubtitles(
         const data = await res.json();
         if (data && Array.isArray(data.subtitles)) {
           for (const sub of data.subtitles.slice(0, 14)) {
-            if (typeof sub.url === 'string' && sub.url.endsWith('.vtt')) {
+            if (typeof sub.url === 'string' && /^https?:\/\//i.test(sub.url)) {
               tracks.push({
-                id: String(sub.id || tracks.length),
-                lang: String(sub.lang || 'en'),
+                id: String(sub.id || `${addon.id}-${tracks.length}`),
+                lang: String(sub.lang || sub.language || 'en'),
                 url: sub.url,
-                label: `${String(sub.lang || 'Unknown').toUpperCase()} (${addon.name})`,
+                label: `${String(sub.lang || sub.language || 'Unknown').toUpperCase()} (${addon.name})`,
               });
             }
           }

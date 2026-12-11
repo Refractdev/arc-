@@ -3,6 +3,7 @@ import { X, Star } from 'lucide-react';
 import { MediaItem, UniverseCollection } from '../types';
 import { UNIVERSES } from '../data/universes';
 import { MediaImage } from './MediaImage';
+import { lockBodyScroll, unlockBodyScroll } from '../services/scrollLock';
 
 interface UniverseModalProps {
   universe: UniverseCollection;
@@ -23,10 +24,9 @@ export const UniverseModal: React.FC<UniverseModalProps> = ({
   );
 
   useEffect(() => {
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    lockBodyScroll();
     return () => {
-      document.body.style.overflow = prevOverflow;
+      unlockBodyScroll();
     };
   }, []);
 
@@ -235,10 +235,12 @@ export const UniverseModal: React.FC<UniverseModalProps> = ({
                 >
                   <MediaImage
                     src={item.poster}
+                    mediaId={item.id}
+                    mediaType={item.type}
                     fallbackSrc={item.background}
                     alt={item.title}
                     fallbackTitle={item.title}
-                    fallbackSubtitle={String(item.year)}
+                    fallbackSubtitle={item.year > 0 ? String(item.year) : undefined}
                     priority={idx < 9 ? 'high' : 'auto'}
                     className="w-full h-full object-cover"
                   />
@@ -253,7 +255,7 @@ export const UniverseModal: React.FC<UniverseModalProps> = ({
                   className="type-caption2 truncate tabular-nums flex items-center gap-1"
                   style={{ color: 'var(--color-text-secondary)' }}
                 >
-                  <span>{item.year}</span>
+                  {item.year > 0 && <span>{item.year}</span>}
                   {item.rating && (
                     <>
                       <span>·</span>
