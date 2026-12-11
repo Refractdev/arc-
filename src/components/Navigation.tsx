@@ -30,7 +30,7 @@ const DESKTOP_ITEMS: {
 ];
 
 const MOBILE_ITEMS = [
-  DESKTOP_ITEMS[0], DESKTOP_ITEMS[1], DESKTOP_ITEMS[3],
+  DESKTOP_ITEMS[0], DESKTOP_ITEMS[3],
   { id: 'discover' as const, label: 'Search', icon: Search, fillable: false },
   DESKTOP_ITEMS[2],
 ];
@@ -166,3 +166,4 @@ export const Navigation: React.FC<NavigationProps> = ({
     </>
   );
 };
+
