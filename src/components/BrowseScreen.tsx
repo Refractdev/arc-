@@ -54,7 +54,8 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({ language, type, onTy
     </header>
 
     {hero && <section className="arc-browse-hero" aria-label={hero.title}>
-      <MediaImage src={hero.background || hero.poster} fallbackSrc={hero.poster} mediaId={hero.id} mediaType={hero.type} variant="backdrop" alt="" fallbackTitle={hero.title} className="arc-browse-hero-image" priority="high" />
+      <MediaImage src={hero.background || hero.poster} fallbackSrc={hero.poster} mediaId={hero.id} mediaType={hero.type} variant="backdrop" alt="" fallbackTitle={hero.title} className="arc-browse-hero-image hidden md:block" priority="high" />
+      <MediaImage src={hero.poster || hero.background} fallbackSrc={hero.background} mediaId={hero.id} mediaType={hero.type} variant="backdrop" alt="" fallbackTitle={hero.title} className="arc-browse-hero-image block md:hidden" priority="high" />
       <div className="arc-browse-hero-shade" />
       <div className="arc-browse-hero-copy">
         <span className="arc-browse-eyebrow">{type === 'movie' ? text.featuredFilm : type === 'series' ? text.featuredSeries : text.featured}</span>
@@ -94,3 +95,4 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({ language, type, onTy
     <div className="tab-bar-spacer" />
   </main>;
 };
+

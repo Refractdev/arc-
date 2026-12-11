@@ -435,7 +435,17 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     alt={item.title}
                     variant="backdrop"
                     priority="high"
-                    className="w-full h-full object-cover object-center"
+                    className="hidden md:block w-full h-full object-cover object-center"
+                  />
+                  <MediaImage
+                    src={item.poster || item.background}
+                    fallbackSrc={item.background}
+                    mediaId={item.id}
+                    mediaType={item.type}
+                    alt={item.title}
+                    variant="backdrop"
+                    priority="high"
+                    className="block md:hidden w-full h-full object-cover object-[center_24%]"
                   />
                   {item.trailerYouTubeId && index === featuredIndex && <div className={`arc-home-trailer-frame${heroTrailerPlaying ? ' is-playing' : ''}`} aria-hidden="true"><div ref={heroTrailerHostRef} className="arc-home-trailer-host" /></div>}
 
@@ -1158,3 +1168,4 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     </div>
   );
 };
+
