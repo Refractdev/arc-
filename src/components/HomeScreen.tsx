@@ -214,7 +214,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   };
 
   useEffect(() => {
-    if (heroItems.length <= 1) return;
+    // A phone carousel should stay still while the user reads or scrolls. Swiping
+    // and the visible page indicators remain available as explicit controls.
+    if (heroItems.length <= 1 || window.matchMedia('(max-width: 767px)').matches) return;
     const timer = window.setInterval(() => {
       if (isHeroInteractingRef.current) return;
       const track = heroTrackRef.current;
@@ -1168,4 +1170,3 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     </div>
   );
 };
-
