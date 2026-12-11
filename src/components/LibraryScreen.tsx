@@ -78,7 +78,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
         <div className="flex items-center gap-2">
           <button type="button" className="arc-library-tool" onClick={() => setSearchOpen((open) => !open)} aria-label={pt ? 'Pesquisar na biblioteca' : 'Search library'}><Search /></button>
           <button type="button" className={`arc-library-tool ${sortByTitle ? 'is-active' : ''}`} onClick={() => setSortByTitle((sort) => !sort)} aria-label={pt ? 'Alternar ordenação por título' : 'Toggle title sorting'}><ArrowUpDown /></button>
-          <button type="button" onClick={onOpenSettings} aria-label={pt ? 'Definições' : 'Settings'} className="arc-settings-entry lg:hidden"><SettingsIcon /></button>
+          <button type="button" onClick={onOpenSettings} aria-label={pt ? 'Definições' : 'Settings'} className="arc-settings-entry md:hidden"><SettingsIcon /></button>
         </div>
       </header>
       {searchOpen && <label className="arc-library-search mb-4"><Search aria-hidden="true" /><input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder={pt ? 'Pesquisar na biblioteca' : 'Search your library'} /><button type="button" onClick={() => { setQuery(''); setSearchOpen(false); }} aria-label={pt ? 'Fechar pesquisa' : 'Close search'}><X /></button></label>}

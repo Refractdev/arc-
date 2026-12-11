@@ -55,11 +55,11 @@ export const Navigation: React.FC<NavigationProps> = ({
     <>
       {/* Desktop Top Navigation Bar: overlays the hero, solidifies on scroll */}
       <header
-        className={`hidden lg:flex arc-desktop-header items-center justify-between gap-10${
+        className={`hidden md:flex arc-desktop-header items-center justify-between gap-4 lg:gap-10${
           scrolled ? ' is-scrolled' : ''
         }`}
       >
-        <div className="flex items-center gap-7">
+        <div className="flex items-center gap-3 lg:gap-7 min-w-0">
           <button
             onClick={() => onTabChange('home')}
             className="min-h-[44px] flex items-center focus:outline-none rounded-[var(--radius-sm)]"
@@ -114,7 +114,7 @@ export const Navigation: React.FC<NavigationProps> = ({
         </div>
       </header>
 
-      <header className="arc-mobile-header lg:hidden">
+      <header className="arc-mobile-header md:hidden">
         <button type="button" onClick={() => onTabChange('home')} aria-label="arc home" className="arc-mobile-brand">
           <ArcLogo size="md" showWordmark={false} /><span>arc</span>
         </button>
@@ -129,8 +129,8 @@ export const Navigation: React.FC<NavigationProps> = ({
       </header>
 
       {/* Mobile Bottom Tab Bar */}
-      <nav aria-label={t(interfaceLanguage, 'Bottom Navigation')} className="lg:hidden arc-tab-bar">
-        <div className="grid grid-cols-5 h-[58px] items-center px-1">
+      <nav aria-label={t(interfaceLanguage, 'Bottom Navigation')} className="md:hidden arc-tab-bar">
+        <div className="grid grid-cols-4 h-[58px] items-center px-1">
           {MOBILE_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = currentTab === item.id;

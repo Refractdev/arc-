@@ -296,7 +296,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
     return (
       <div className="arc-tab-content arc-screen" style={{ backgroundColor: 'var(--color-bg)', color: 'var(--color-text-primary)' }}>
-        <div className="max-w-7xl mx-auto px-4 pt-6 md:px-10 md:pt-10">
+        <div className="max-w-7xl mx-auto px-4 pt-[calc(var(--safe-top)+76px)] md:px-10 md:pt-24">
           <button
             type="button"
             onClick={() => setSelectedStreamingService(null)}
@@ -474,11 +474,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                       }
                     }}
                     aria-label={`View details for ${item.title}`}
-                    className="arc-hero-content absolute inset-x-0 bottom-0 pt-20 pb-12 md:pb-16 z-10 max-w-7xl mx-auto cursor-pointer focus:outline-none"
-                    style={{
-                      paddingLeft: 'clamp(24px, 6vw, 80px)',
-                      paddingRight: 'clamp(24px, 6vw, 80px)',
-                    }}
+                    className="arc-hero-content absolute inset-x-0 bottom-0 z-10 cursor-pointer focus:outline-none"
                   >
                     <div className="flex flex-col items-start text-left max-w-3xl">
                       {/* Official Logo or Typographic Title */}
@@ -593,11 +589,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </>
           )}
 
-          {/* Carousel Dots (5px diameter, 6px gap, bottom-centered) */}
+          {/* Carousel Dots */}
           {heroItems.length > 1 && (
             <div
-              className="arc-carousel-dots absolute bottom-2.5 left-1/2 -translate-x-1/2 z-20 flex items-center"
-              style={{ gap: '6px' }}
+              className="arc-carousel-dots absolute z-20 flex items-center"
             >
               {heroItems.map((item, idx) => {
                 const active = idx === featuredIndex;
@@ -627,25 +622,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       ) : null}
 
       {/* Main Content Rails */}
-      <div
-        className="max-w-7xl mx-auto"
-        style={{
-          paddingTop: 'var(--space-5)',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: 0,
-        }}
-      >
+      <div className="arc-home-rails">
         {/* Continue Watching Rail */}
         {watchHistory.length > 0 && (
           <section aria-label={t(interfaceLanguage, 'Continue Watching')}>
-            <div
-              className="flex items-center justify-between mb-2"
-              style={{
-                paddingLeft: 'var(--space-4)',
-                paddingRight: 'var(--space-4)',
-              }}
-            >
+            <div className="arc-rail-head flex items-center justify-between">
               <h2
                 className="arc-rail-title"
                 style={{ color: 'var(--color-text-primary)' }}
@@ -662,14 +643,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               </button>
             </div>
 
-            <div
-              className="arc-rail no-scrollbar"
-              style={{
-                paddingLeft: 'var(--space-4)',
-                paddingRight: 'var(--space-4)',
-                gap: 'var(--space-3)',
-              }}
-            >
+            <div className="arc-rail no-scrollbar">
               {watchHistory.map((item) => {
                 const menuOpen = openHistoryMenuId === item.mediaId;
                 return (
@@ -807,13 +781,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         {/* Personalized Recommendations Rail (Watches + Searches + Library) */}
         {recommendations && recommendations.items.length > 0 && (
           <section aria-label={t(interfaceLanguage, 'Recommended for You')}>
-            <div
-              className="flex items-center justify-between mb-2"
-              style={{
-                paddingLeft: 'var(--space-4)',
-                paddingRight: 'var(--space-4)',
-              }}
-            >
+            <div className="arc-rail-head flex items-center justify-between">
               <div>
                 <h2
                   className="arc-rail-title"
@@ -838,14 +806,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               </button>
             </div>
 
-            <div
-              className="arc-rail no-scrollbar"
-              style={{
-                paddingLeft: 'var(--space-4)',
-                paddingRight: 'var(--space-4)',
-                gap: 'var(--space-3)',
-              }}
-            >
+            <div className="arc-rail no-scrollbar">
               {recommendations.items.map((item, idx) => (
                 <button
                   key={`reco-${item.id}`}
@@ -893,10 +854,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
         {/* Streaming services catalog */}
         <section aria-label={interfaceLanguage === 'pt' ? 'Aplicações de streaming' : 'Streaming services'}>
-          <div
-            className="flex items-center justify-between mb-2.5"
-            style={{ paddingLeft: 'var(--space-4)', paddingRight: 'var(--space-4)' }}
-          >
+          <div className="arc-rail-head flex items-center justify-between">
             <div>
               <h2 className="arc-rail-title" style={{ color: 'var(--color-text-primary)' }}>
                 {interfaceLanguage === 'pt' ? 'Explorar serviços' : 'Explore streaming services'}
@@ -906,7 +864,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               </p>
             </div>
           </div>
-          <div className="arc-rail no-scrollbar" style={{ paddingLeft: 'var(--space-4)', paddingRight: 'var(--space-4)', gap: 'var(--space-3)' }}>
+          <div className="arc-rail no-scrollbar">
             {STREAMING_SERVICES.map((service) => {
               const loadedItems = sections
                 .filter((section) => section.catalogId === service.id && section.addonName.toLowerCase().includes('streaming catalogs'))
@@ -945,13 +903,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         {/* Cinematic Universes Showcase (Marvel, DC, Star Wars, Wizarding World, etc.) */}
         {onSelectUniverse && (
           <section aria-label={t(interfaceLanguage, 'Explore Universes')}>
-            <div
-              className="flex items-center justify-between mb-2.5"
-              style={{
-                paddingLeft: 'var(--space-4)',
-                paddingRight: 'var(--space-4)',
-              }}
-            >
+            <div className="arc-rail-head flex items-center justify-between">
               <h2
                 className="arc-rail-title"
                 style={{ color: 'var(--color-text-primary)' }}
@@ -968,14 +920,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               </button>
             </div>
 
-            <div
-              className="arc-rail no-scrollbar"
-              style={{
-                paddingLeft: 'var(--space-4)',
-                paddingRight: 'var(--space-4)',
-                gap: 'var(--space-3)',
-              }}
-            >
+            <div className="arc-rail no-scrollbar">
               {UNIVERSES.map((universe, idx) => (
                 <button
                   key={universe.id}
@@ -1022,15 +967,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
         {/* Loading Shimmer Skeletons (Zero spinners) */}
         {loading && sections.length === 0 && (
-          <div
-            style={{
-              paddingLeft: 'var(--space-4)',
-              paddingRight: 'var(--space-4)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 'var(--space-6)',
-            }}
-          >
+          <div className="arc-home-skeletons">
             {[1, 2, 3].map((row) => (
               <div key={row}>
                 <div
@@ -1080,13 +1017,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           .filter((section) => !section.addonName.toLowerCase().includes('streaming catalogs'))
           .map((section) => (
           <section key={section.id} aria-label={t(interfaceLanguage, section.title)}>
-            <div
-              className="flex items-center justify-between mb-2"
-              style={{
-                paddingLeft: 'var(--space-4)',
-                paddingRight: 'var(--space-4)',
-              }}
-            >
+            <div className="arc-rail-head flex items-center justify-between">
               <h2
                 className="arc-rail-title"
                 style={{ color: 'var(--color-text-primary)' }}
@@ -1111,14 +1042,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               </button>
             </div>
 
-            <div
-              className="arc-rail no-scrollbar"
-              style={{
-                paddingLeft: 'var(--space-4)',
-                paddingRight: 'var(--space-4)',
-                gap: 'var(--space-3)',
-              }}
-            >
+            <div className="arc-rail no-scrollbar">
               {section.items.map((item) => (
                 <button
                   key={`${section.id}-${item.id}`}

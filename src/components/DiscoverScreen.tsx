@@ -368,14 +368,7 @@ export const DiscoverScreen: React.FC<DiscoverScreenProps> = ({
       }}
     >
       {/* Top Header + Pill Search Bar */}
-      <div
-        className="max-w-7xl mx-auto pt-safe arc-discover-top"
-        style={{
-          paddingLeft: 'var(--space-4)',
-          paddingRight: 'var(--space-4)',
-          paddingTop: 'max(var(--safe-top), var(--space-4))',
-        }}
-      >
+      <div className="arc-discover-top">
         <div className="flex items-center justify-between mb-4">
           <h1
             className="type-large-title font-bold"
@@ -383,7 +376,7 @@ export const DiscoverScreen: React.FC<DiscoverScreenProps> = ({
           >
             {t(interfaceLanguage, 'Discover')}
           </h1>
-          <button type="button" onClick={onOpenSettings} aria-label={t(interfaceLanguage, 'Settings')} className="arc-settings-entry lg:hidden">
+          <button type="button" onClick={onOpenSettings} aria-label={t(interfaceLanguage, 'Settings')} className="arc-settings-entry md:hidden">
             <SettingsIcon className="w-5 h-5" />
           </button>
         </div>
@@ -433,17 +426,11 @@ export const DiscoverScreen: React.FC<DiscoverScreenProps> = ({
       </div>
 
       {/* Primary Type Pills + Genre Pills */}
-      <div className="max-w-7xl mx-auto">
+      <div className="arc-discover-body">
         {!query.trim() && (
           <div className="pb-2">
             <section aria-label={t(interfaceLanguage, 'Top Searches')} className="mt-1">
-              <div
-                className="flex items-end justify-between gap-3 mb-1"
-                style={{
-                  paddingLeft: 'var(--space-4)',
-                  paddingRight: 'var(--space-4)',
-                }}
-              >
+              <div className="flex items-end justify-between gap-3 mb-1">
                 <h2
                   className="arc-rail-title"
                   style={{ color: 'var(--color-text-primary)' }}
@@ -466,8 +453,6 @@ export const DiscoverScreen: React.FC<DiscoverScreenProps> = ({
                       onClick={() => setQuery(term)}
                       className="w-full flex items-center gap-3 min-h-[54px] text-left active:bg-white/5 transition-colors"
                       style={{
-                        paddingLeft: 'var(--space-4)',
-                        paddingRight: 'var(--space-4)',
                         borderBottom: '0.5px solid var(--color-separator)',
                       }}
                     >
@@ -496,20 +481,11 @@ export const DiscoverScreen: React.FC<DiscoverScreenProps> = ({
             <section aria-label={t(interfaceLanguage, 'Browse by Genre')} className="mt-7">
               <h2
                 className="arc-rail-title mb-3"
-                style={{
-                  color: 'var(--color-text-primary)',
-                  paddingLeft: 'var(--space-4)',
-                }}
+                style={{ color: 'var(--color-text-primary)' }}
               >
                 {t(interfaceLanguage, 'Browse by Genre')}
               </h2>
-              <div
-                className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5"
-                style={{
-                  paddingLeft: 'var(--space-4)',
-                  paddingRight: 'var(--space-4)',
-                }}
-              >
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5">
                 {GENRE_TILES.map((genre, index) => {
                   const art = genreArt(index);
                   return (
@@ -562,11 +538,8 @@ export const DiscoverScreen: React.FC<DiscoverScreenProps> = ({
             </section>
 
             <p
-              className="type-caption mt-6"
-              style={{
-                color: 'var(--color-text-tertiary)',
-                paddingLeft: 'var(--space-4)',
-              }}
+              className="type-caption mt-6 mb-4"
+              style={{ color: 'var(--color-text-tertiary)' }}
             >
               {interfaceLanguage === 'pt' ? 'Escreve para pesquisar em todos os addons instalados.' : 'Start typing to search across every installed addon.'}
             </p>
@@ -574,7 +547,6 @@ export const DiscoverScreen: React.FC<DiscoverScreenProps> = ({
         )}
         {(query.trim().length > 0 || !isMobileList) && <div
           className="arc-discover-choice-row flex items-center overflow-x-auto no-scrollbar gap-2 mb-1"
-          style={{ paddingLeft: 'var(--space-4)', paddingRight: 'var(--space-4)' }}
         >
           {(
             [
@@ -639,13 +611,7 @@ export const DiscoverScreen: React.FC<DiscoverScreenProps> = ({
             </select>
           </label>
         ) : !query.trim() && catalogMode !== 'year' && !isMobileList && (
-          <div
-            className="flex overflow-x-auto no-scrollbar gap-2 mb-3"
-            style={{
-              paddingLeft: 'var(--space-4)',
-              paddingRight: 'var(--space-4)',
-            }}
-          >
+          <div className="flex overflow-x-auto no-scrollbar gap-2 mb-3">
             {CINEMETA_GENRES.map((genre) => {
               const active = selectedGenre === genre;
               return (
@@ -681,13 +647,7 @@ export const DiscoverScreen: React.FC<DiscoverScreenProps> = ({
         )}
 
         {/* Section Heading + Clean Sort Pill */}
-        <div
-          className="flex items-center justify-between gap-3 mb-2 mt-1"
-          style={{
-            paddingLeft: 'var(--space-4)',
-            paddingRight: 'var(--space-4)',
-          }}
-        >
+        <div className="flex items-center justify-between gap-3 mb-3 mt-1">
           <h2
             className="arc-rail-title truncate"
             style={{ color: 'var(--color-text-primary)' }}
@@ -723,13 +683,7 @@ export const DiscoverScreen: React.FC<DiscoverScreenProps> = ({
 
         {/* Results / Shimmer Skeleton / Empty State */}
         {loading ? (
-          <div
-            className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-3"
-            style={{
-              paddingLeft: 'var(--space-4)',
-              paddingRight: 'var(--space-4)',
-            }}
-          >
+          <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-3">
             {Array.from({ length: 12 }).map((_, idx) => (
               <div key={idx} className="space-y-1.5">
                 <div
@@ -780,10 +734,6 @@ export const DiscoverScreen: React.FC<DiscoverScreenProps> = ({
             {/* Rounded Soft Poster Grid */}
             <div
               className={`arc-search-results-grid${isMobileList && query.trim() ? ' is-search-list' : ''}`}
-              style={{
-                paddingLeft: 'var(--space-4)',
-                paddingRight: 'var(--space-4)',
-              }}
             >
               {results.map((item, idx) => (
                 <article key={item.id} className="arc-search-result-card">

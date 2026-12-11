@@ -326,7 +326,7 @@ export const DetailsModal: React.FC<DetailsModalProps> = ({
   return (
     <div
       ref={scrollContainerRef}
-      className="arc-details-scroll fixed inset-0 z-50 overflow-y-auto overflow-x-hidden overscroll-contain lg:py-8 lg:px-4"
+      className="arc-details-scroll fixed inset-0 z-50 overflow-y-auto overflow-x-hidden overscroll-contain"
       style={{
         backgroundColor: 'rgba(0, 0, 0, 0.92)',
         WebkitOverflowScrolling: 'touch',
@@ -341,7 +341,7 @@ export const DetailsModal: React.FC<DetailsModalProps> = ({
       aria-label={fullItem.title}
     >
       <div
-        className="arc-sheet-enter arc-details-panel relative w-full max-w-5xl mx-auto min-h-[100dvh] lg:min-h-0 flex flex-col lg:my-8 lg:rounded-[var(--radius-lg)] lg:overflow-hidden"
+        className="arc-sheet-enter arc-details-panel relative w-full mx-auto min-h-[100dvh] flex flex-col"
         style={{
           backgroundColor: 'var(--color-bg)',
           color: 'var(--color-text-primary)',
