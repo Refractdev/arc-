@@ -1,0 +1,138 @@
+/* Mobile-specific Arc app surfaces. Desktop rules stay in design-system.css. */
+@media (max-width: 767px) {
+  html, body, #root { min-height: 100%; }
+  body { min-height: 100dvh; overflow-x: hidden; overscroll-behavior-y: contain; }
+  #root > .antialiased { min-height: 100dvh; }
+
+  .arc-mobile-header {
+    height: calc(60px + var(--safe-top)); align-items: flex-start;
+    padding: var(--safe-top) max(16px,var(--safe-left)) 0;
+    background: linear-gradient(180deg,rgba(0,0,0,.76),rgba(0,0,0,.3) 72%,transparent);
+  }
+  .arc-mobile-brand, .arc-mobile-header-actions button { min-height: 44px; }
+  .arc-tab-bar {
+    right: max(10px,var(--safe-right)); bottom: calc(var(--safe-bottom) + 8px); left: max(10px,var(--safe-left));
+    height: 62px; padding: 0; border: 1px solid rgba(255,255,255,.12); border-radius: 20px;
+    background: rgba(15,15,17,.94); box-shadow: 0 8px 28px rgba(0,0,0,.42);
+    backdrop-filter: saturate(150%) blur(20px); -webkit-backdrop-filter: saturate(150%) blur(20px);
+  }
+  .arc-tab-bar > div { height: 60px; grid-template-columns: repeat(4,minmax(0,1fr)); padding: 3px 5px; }
+  .arc-tab-item { min-height: 52px; gap: 3px; border-radius: 14px; }
+  .arc-tab-item[aria-current='page'] { color: #fff !important; }
+  .arc-tab-item[aria-current='page']::after { width: 4px; height: 4px; margin-top: 1px; border-radius: 50%; background: var(--color-accent); content: ''; }
+  .arc-tab-label { font-size: 10px; line-height: 12px; }
+  .arc-screen { padding-bottom: calc(88px + var(--safe-bottom)); }
+
+  /* Home: no auto-advancing hero while reading/scrolling; dots stay clear of the copy. */
+  .arc-home-shell { padding-inline: 0 !important; }
+  .arc-home-shell .arc-hero { height: min(68dvh,580px); min-height: 430px; max-height: 580px; margin-bottom: 10px; }
+  .arc-home-shell .arc-hero-content { padding-bottom: 38px !important; }
+  .arc-home-shell .arc-hero-content > div { max-width: 100%; }
+  .arc-home-shell .arc-hero-title { max-width: 88vw; font-size: clamp(30px,8.5vw,38px); }
+  .arc-home-shell .arc-hero-description { max-width: 36ch; font-size: 14px; line-height: 1.42; }
+  .arc-home-shell .arc-carousel-dots { top: calc(var(--safe-top) + 69px); right: 16px; bottom: auto; left: auto; z-index: 24; display: flex; padding: 7px 9px; background: rgba(0,0,0,.42); }
+  .arc-home-shell > .max-w-7xl.mx-auto { margin-top: 0 !important; gap: 22px !important; }
+  .arc-home-shell .arc-rail { gap: 10px !important; padding: 12px 16px 20px !important; }
+  .arc-home-shell .arc-rail-card { width: min(34vw,142px); }
+
+  /* Search: readable two-column artwork grid and comfortable result rows. */
+  .arc-discover-top { padding: calc(var(--safe-top) + 68px) 16px 10px !important; }
+  .arc-discover-top > div:first-child { display: none; }
+  .arc-discover-top input { min-width: 0; font-size: 16px !important; }
+  .arc-search-results-grid:not(.is-search-list) { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px 12px; padding: 8px 16px 24px !important; }
+  .arc-search-results-grid:not(.is-search-list) .arc-search-result-image { aspect-ratio: 2/3; margin-bottom: 8px; border-radius: 10px; }
+  .arc-search-result-card h3 { font-size: 13px; line-height: 1.3; }
+  .arc-search-result-card p { font-size: 12px; }
+  .arc-search-results-grid.is-search-list { gap: 9px; padding: 8px 16px 24px !important; }
+  .arc-search-results-grid.is-search-list .arc-search-result-card { min-height: 76px; border-radius: 12px; background: var(--color-surface-1); }
+  .arc-search-results-grid.is-search-list .arc-search-result-main { grid-template-columns: 88px minmax(0,1fr); min-height: 76px; gap: 0 12px; padding: 7px 12px 7px 7px; }
+  .arc-search-results-grid.is-search-list .arc-search-result-image { width: 88px; border-radius: 7px; }
+
+  /* Cinema Room: one column, touch-sized actions, no cramped desktop panels. */
+  .arc-cinema-screen { width: calc(100% - 32px); padding: calc(var(--safe-top) + 72px) 0 calc(104px + var(--safe-bottom)); }
+  .arc-cinema-heading { align-items: flex-start; gap: 10px; margin-bottom: 16px; }
+  .arc-cinema-heading-icon { display: grid; width: 38px; height: 38px; border-radius: 12px; }
+  .arc-cinema-heading h1 { font-size: 28px; }
+  .arc-cinema-heading p { max-width: 34ch; font-size: 12px; line-height: 1.4; }
+  .arc-cinema-room-notice { margin: 0 0 14px; font-size: 12px; }
+  .arc-cinema-start-grid { grid-template-columns: minmax(0,1fr); gap: 10px; }
+  .arc-cinema-card { margin-bottom: 10px; padding: 14px; border-radius: 16px; background: #111113; }
+  .arc-cinema-create-card { padding: 15px; }
+  .arc-cinema-create-heading { gap: 10px; margin-bottom: 16px; }
+  .arc-cinema-empty-mark { width: 40px; height: 40px; border-radius: 12px; }
+  .arc-cinema-create-heading h2 { margin: 4px 0 0; font-size: 16px; }
+  .arc-cinema-create-card select, .arc-cinema-join-row input { min-height: 48px; border-radius: 12px; font-size: 16px; }
+  .arc-cinema-picker-search { min-height: 46px; border-radius: 12px; }
+  .arc-cinema-title-picker { grid-auto-columns: 116px; gap: 10px; margin: 0 -3px 15px; padding: 0 3px 5px; }
+  .arc-cinema-title-picker button { border-radius: 10px; }
+  .arc-cinema-episode-selects { gap: 8px; }
+  .arc-cinema-episode-selects select { min-width: 0; padding-inline: 9px; font-size: 14px; }
+  .arc-cinema-primary { min-height: 48px; border-radius: 12px; }
+  .arc-cinema-join-row { gap: 7px; }
+  .arc-cinema-join-row input { width: 0; flex: 1; }
+  .arc-cinema-join-row button, .arc-cinema-ticket-actions button { min-height: 46px; border-radius: 12px; }
+  .arc-cinema-ticket-head { align-items: flex-start; }
+  .arc-cinema-ticket-main { min-width: 0; flex-wrap: wrap; gap: 10px; padding: 14px 0 12px; }
+  .arc-cinema-ticket-art { width: 54px; height: 72px; border-radius: 7px; }
+  .arc-cinema-ticket-title { flex: 1 1 calc(100% - 78px); }
+  .arc-cinema-ticket-title h2 { font-size: 15px; }
+  .arc-cinema-code { margin: 2px 0 0 64px; font-size: 14px; }
+  .arc-cinema-ticket-actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+  .arc-cinema-ticket-actions button { min-width: 0; padding-inline: 9px; font-size: 12px; }
+  .arc-cinema-seat { min-height: 58px; padding: 8px; }
+  .arc-cinema-reactions { justify-content: flex-start; gap: 7px; overflow-x: auto; padding-bottom: 2px; }
+  .arc-cinema-reactions button { min-width: 44px; min-height: 44px; }
+  .arc-cinema-past-list { grid-template-columns: minmax(0,1fr); }
+}
+
+/* Dedicated touch player: unobstructed video, clear transport, no stacked glass cards. */
+@media (max-width: 1023px) {
+  .arc-mobile-player-controls { justify-content: space-between; padding: max(var(--safe-top),12px) max(16px,var(--safe-right)) max(var(--safe-bottom),14px) max(16px,var(--safe-left)); background: linear-gradient(180deg,rgba(0,0,0,.56),transparent 22%,transparent 62%,rgba(0,0,0,.7)); text-shadow: 0 1px 4px rgba(0,0,0,.72); }
+  .arc-mobile-player-top { min-height: 48px; gap: 10px; padding: 0; border: 0; border-radius: 0; background: transparent; }
+  .arc-mobile-player-back { width: 44px; height: 44px; border: 0; border-radius: 50%; background: transparent; }
+  .arc-mobile-player-title { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 3px; }
+  .arc-mobile-player-title strong, .arc-mobile-player-title span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .arc-mobile-player-title strong { color: #fff; font-size: 14px; font-weight: 650; line-height: 1.2; }
+  .arc-mobile-player-title span { color: rgba(255,255,255,.72); font-size: 11px; }
+  .arc-mobile-player-top-actions { flex: 0 0 auto; gap: 4px; }
+  .arc-mobile-player-top-actions button { width: 44px; min-width: 44px; min-height: 44px; padding: 0; border: 0; border-radius: 50%; background: transparent; }
+  .arc-mobile-player-center { gap: clamp(30px,9vw,48px); }
+  .arc-mobile-player-center > button { width: 48px; height: 48px; border: 0; border-radius: 50%; background: transparent; }
+  .arc-mobile-player-center .arc-mobile-player-main-toggle { width: 68px; height: 68px; border: 0; border-radius: 50%; color: #080808; background: #fff; box-shadow: none; }
+  .arc-mobile-player-bottom { display: flex; width: 100%; flex-direction: column; align-items: stretch; gap: 0; padding: 5px 0 max(4px,var(--safe-bottom)); border: 0; border-radius: 0; background: transparent; }
+  .arc-mobile-player-time-row { display: flex; min-height: 34px; align-items: center; gap: 8px; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .arc-mobile-player-time-row > span { min-width: 0; flex: 1; }
+  .arc-mobile-next { min-height: 36px; padding: 0 11px; border: 1px solid rgba(255,255,255,.22); border-radius: 999px; color: #fff !important; background: rgba(0,0,0,.34); font-size: 11px; white-space: nowrap; text-shadow: none !important; }
+  .arc-mobile-seek { width: 100%; height: 26px; }
+  .arc-mobile-seek-track { height: 3px; overflow: visible; border-radius: 999px; background: rgba(255,255,255,.45); }
+  .arc-mobile-seek-track .played { border-radius: inherit; background: var(--player-accent); }
+  .arc-mobile-seek-thumb { position: absolute; z-index: 2; top: 50%; width: 10px; height: 10px; transform: translate(-50%,-50%); border: 1px solid #fff; border-radius: 50%; background: var(--player-accent); pointer-events: none; }
+  .arc-mobile-seek input { height: 36px; opacity: 0; }
+  .arc-mobile-seek input::-webkit-slider-runnable-track, .arc-mobile-seek input::-moz-range-track { height: 36px; }
+  .arc-mobile-cinema-tools { display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 2px 0; }
+  .arc-mobile-cinema-label { display: flex; min-width: 0; flex: 1; align-items: center; gap: 7px; font-size: 11px; }
+  .arc-mobile-cinema-label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .arc-mobile-cinema-reactions { display: flex; flex: 0 0 auto; gap: 3px; }
+  .arc-mobile-cinema-reactions button { width: 36px; height: 36px; border: 0; border-radius: 50%; background: transparent; }
+  .arc-mobile-player-actions { display: flex; flex-wrap: nowrap; gap: 3px; margin: 2px -8px 0; padding: 3px 6px 2px; overflow-x: auto; overscroll-behavior-inline: contain; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .arc-mobile-player-actions::-webkit-scrollbar { display: none; }
+  .arc-mobile-player-actions button { display: flex; width: 64px; min-width: 64px; min-height: 44px; flex: 0 0 64px; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 2px; border: 0; border-radius: 9px; background: transparent; font-size: 10px; }
+  .arc-mobile-player-actions svg { width: 19px; height: 19px; }
+  .arc-mobile-player-actions span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .arc-player-shell .arc-cinema-whisper-composer { right: 12px; bottom: calc(var(--safe-bottom) + 226px); width: min(380px,calc(100% - 24px)); }
+}
+@media (max-width: 359px) {
+  .arc-mobile-player-top { gap: 6px; }
+  .arc-mobile-player-back, .arc-mobile-player-top-actions button { width: 40px; min-width: 40px; min-height: 40px; }
+  .arc-mobile-player-title strong { font-size: 12px; }
+  .arc-mobile-player-title span { font-size: 10px; }
+  .arc-mobile-player-actions button { width: 58px; min-width: 58px; flex-basis: 58px; font-size: 9px; }
+}
+@media (max-height: 520px) and (max-width: 1023px) {
+  .arc-mobile-player-top { min-height: 42px; }
+  .arc-mobile-player-back, .arc-mobile-player-top-actions button { width: 38px; min-width: 38px; min-height: 38px; }
+  .arc-mobile-player-center .arc-mobile-player-main-toggle { width: 54px; height: 54px; }
+  .arc-mobile-player-center > button { width: 42px; height: 42px; }
+  .arc-mobile-player-actions button { min-height: 40px; flex-direction: row; gap: 5px; }
+  .arc-player-shell .arc-cinema-whisper-composer { bottom: calc(var(--safe-bottom) + 176px); }
+}
