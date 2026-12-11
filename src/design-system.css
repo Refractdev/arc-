@@ -1,5 +1,5 @@
-Warning: truncated output (original token count: 41753)
-Total output lines: 2948
+Warning: truncated output (original token count: 41618)
+Total output lines: 2941
 
 :root {
   /* Colors */
@@ -1150,7 +1150,10 @@ h1, h2, h3 {
 .arc-player-shell .arc-player-audio-columns section { min-width:0; }
 .arc-player-shell .arc-player-audio-columns h3, .arc-player-shell .arc-player-subtitle-settings h3 { margin:0 0 9px; color:#fff; font-size:14px; }
 .arc-player-shell .arc-player-audio-columns section > button { display:flex; align-items:center; justify-content:space-between; width:100%; min-height:44px; padding:7px 9px; border:0; border-radius:8px; color:#ddd; text-align:left; background:transparent; cursor:pointer; }
-.arc-player-shell .arc-player-audio-columns sec…11753 tokens truncated…4px; } .arc-cinema-code { font-size: 13px; } .arc-cinema-whisper-caption { bottom: calc(var(--safe-bottom) + 88px); } }
+.arc-player-shell .arc-player-audio-columns sec…11618 tokens truncated…border-radius: var(--radius-pill); background: rgba(15,15,16,.88); pointer-events: auto; }
+.arc-cinema-whisper-composer input { min-width: 0; flex: 1; outline: none; color: #fff; background: transparent; font-size: 13px; }
+.arc-cinema-whisper-composer button { display: grid; width: 34px; height: 34px; place-items: center; border-radius: 50%; color: #fff; background: var(--color-accent); }
+@media (max-width: 767px) { .arc-cinema-screen { width: calc(100% - 28px); padding-top: calc(var(--safe-top) + 16px); } .arc-cinema-card { padding: 14px; } .arc-cinema-code { font-size: 13px; } .arc-cinema-whisper-caption { bottom: calc(var(--safe-bottom) + 88px); } }
 
 /* Cno.to measured alignment: 390×844 mobile and 1440×900 desktop. */
 :root {
@@ -1926,15 +1929,8 @@ h1, h2, h3 {
   }
 }
 
-/* Mobile hero art gets a full-screen frame; the following catalog row starts below it. */
 @media (max-width:767px) {
-  .arc-home-shell .arc-hero { height: 100svh; height: 100dvh; min-height: 100svh; min-height: 100dvh; max-height: none; }
-  .arc-browse-hero { height: 100svh; height: 100dvh; min-height: 100svh; min-height: 100dvh; }
-  .arc-browse-hero-image { object-position: center 22%; }
-  .arc-browse-hero-shade {
-    background: linear-gradient(180deg,rgba(0,0,0,.04) 0%,rgba(0,0,0,0) 28%,rgba(0,0,0,.22) 54%,rgba(0,0,0,.72) 78%,#000 100%);
-  }
-  .arc-browse-hero + .arc-browse-row { transform: none; margin-top: 0; margin-bottom: 0; }
+  .arc-tab-bar > div { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 
 /* Keep mid-size desktop details in the cinematic dialog layout; reserve the stacked summary for phones. */

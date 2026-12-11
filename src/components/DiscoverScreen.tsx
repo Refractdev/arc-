@@ -86,6 +86,7 @@ export const DiscoverScreen: React.FC<DiscoverScreenProps> = ({
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
 
   const [results, setResults] = useState<MediaItem[]>([]);
+  const genreArtwork = useRef<Record<number, string>>({});
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(true);
@@ -186,7 +187,8 @@ export const DiscoverScreen: React.FC<DiscoverScreenProps> = ({
       }
     }
 
-    setLoading(true);
+    // Keep the existing grid visible while a filter refreshes; only show skeletons on first load.
+    setLoading(results.length === 0);
 
     const loadCatalog = async () => {
       try {
@@ -344,10 +346,12 @@ export const DiscoverScreen: React.FC<DiscoverScreenProps> = ({
   const topSearches = recentSearches.length
     ? recentSearches.slice(0, 5)
     : FALLBACK_TOP_SEARCHES;
-  const genreArt = (index: number) =>
-    results.length > 0
-      ? results[(index * 3) % results.length]?.poster
-      : undefined;
+  const genreArt = (index: number) => {
+    if (genreArtwork.current[index]) return genreArtwork.current[index];
+    const artwork = results[(index * 3) % Math.max(results.length, 1)]?.poster;
+    if (artwork) genreArtwork.current[index] = artwork;
+    return artwork;
+  };
   const handleGenreTile = (genre: string) => {
     setSelectedGenre(genre);
     setSearchFocused(false);
@@ -513,12 +517,13 @@ export const DiscoverScreen: React.FC<DiscoverScreenProps> = ({
                       key={genre}
                       type="button"
                       onClick={() => handleGenreTile(genre)}
+                      aria-pressed={selectedGenre === genre}
                       aria-label={`${interfaceLanguage === 'pt' ? 'Explorar' : 'Browse'} ${t(interfaceLanguage, genre)}`}
                       className="relative aspect-[16/9] overflow-hidden text-left arc-card-press focus:outline-none"
                       style={{
                         borderRadius: 'var(--radius-sm)',
                         backgroundColor: 'var(--color-surface-2)',
-                        border: '0.5px solid var(--color-separator)',
+                        border: selectedGenre === genre ? '1px solid var(--color-accent)' : '0.5px solid var(--color-separator)',
                       }}
                     >
                       {art && (
@@ -824,3 +829,4 @@ export const DiscoverScreen: React.FC<DiscoverScreenProps> = ({
     </div>
   );
 };
+
