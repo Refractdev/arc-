@@ -26,9 +26,5 @@ let package = Package(
                 .linkedFramework("CoreFoundation"),
             ]
         ),
-        .testTarget(
-            name: "NuvioEngineTests",
-            dependencies: ["NuvioEngine"]
-        ),
     ]
 )

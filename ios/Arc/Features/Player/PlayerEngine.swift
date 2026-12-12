@@ -471,7 +471,15 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
             case .playing, .buffering:
                 playing = state == .playing
                 loading = state == .buffering
-                if state == .playing { loading = false }
+                if state == .playing {
+                    loading = false
+                    if audioOptions.isEmpty, let preferences {
+                        loadVLCTracks(
+                            preferredAudio: preferences.audioLanguage,
+                            preferredSubtitle: preferences.subtitleLanguage
+                        )
+                    }
+                }
                 duration = Double(vlc.media.length.intValue) / 1000
             case .paused:
                 playing = false
