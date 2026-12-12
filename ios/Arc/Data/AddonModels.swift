@@ -76,7 +76,10 @@ struct MetaPreview: Codable, Identifiable, Hashable {
     var trailers: [Trailer]?
     var key: String { "\(type):\(id)" }
     var posterURL: URL? { poster.flatMap(URL.init(string:)) }
-    var backdropURL: URL? { (background ?? poster).flatMap(URL.init(string:)) }
+    /// Wide artwork only. Never a vertical poster, which would be cropped.
+    var backdropURL: URL? { background.flatMap(URL.init(string:)) }
+    var logoURL: URL? { logo.flatMap(URL.init(string:)) }
+    var isSeries: Bool { type == "series" || type == "anime" || (videos ?? []).contains { ($0.season ?? 0) > 0 } }
     var subtitle: String { [year, runtime, imdbRating.map { "★ \($0)" }].compactMap { $0 }.joined(separator: " · ") }
     init(id: String, type: String, name: String, poster: String? = nil, background: String? = nil, year: String? = nil, rating: String? = nil) {
         self.id = id; self.type = type; self.name = name; self.poster = poster; self.background = background; self.year = year; self.imdbRating = rating

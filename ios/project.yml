@@ -14,6 +14,10 @@ settings:
     TARGETED_DEVICE_FAMILY: "1"
     SWIFT_STRICT_CONCURRENCY: minimal
     ENABLE_USER_SCRIPT_SANDBOXING: YES
+packages:
+  NuvioEngine:
+    path: Vendor/NuvioEngine
+
 targets:
   Arc:
     type: application
@@ -21,6 +25,12 @@ targets:
     deploymentTarget: "26.0"
     sources:
       - path: Arc
+    dependencies:
+      - package: NuvioEngine
+        product: NuvioEngine
+      - framework: Vendor/MobileVLCKit/MobileVLCKit.xcframework
+        embed: true
+        codeSign: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.refract.arc
@@ -34,6 +44,8 @@ targets:
         CURRENT_PROJECT_VERSION: "1"
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: ""
+        OTHER_LDFLAGS: "-lz -lbz2 -liconv -lc++"
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks"
   ArcTests:
     type: bundle.unit-test
     platform: iOS

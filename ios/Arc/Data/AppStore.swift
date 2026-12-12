@@ -91,6 +91,10 @@ final class AppStore: ObservableObject {
         UserDefaults.standard.set(searches, forKey: "arc.searches")
     }
     func clearSearches() { searches = []; UserDefaults.standard.removeObject(forKey: "arc.searches") }
+    func removeSearch(_ text: String) {
+        searches.removeAll { $0.caseInsensitiveCompare(text) == .orderedSame }
+        UserDefaults.standard.set(searches, forKey: "arc.searches")
+    }
     func recordPlayback(_ request: PlaybackRequest, position: Double, duration: Double) {
         guard let context, position.isFinite, duration.isFinite, duration > 0, position >= 0 else { return }
         let key = request.media.key + ":" + request.videoID

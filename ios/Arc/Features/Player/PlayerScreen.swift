@@ -2,6 +2,7 @@ import SwiftUI
 import AVKit
 
 enum PlayerPanel: String, Identifiable { case sources, tracks, episodes, speed; var id: String { rawValue } }
+
 struct PlayerScreen: View {
     let request: PlaybackRequest
     @EnvironmentObject private var app: AppStore
@@ -20,142 +21,329 @@ struct PlayerScreen: View {
     @State private var scrubbing = false
     @State private var lastSaved = -10
     @State private var previousSpeed: Float = 1
-    private var active: PlaybackRequest { current ?? PlaybackRequest(media: resolvedMedia ?? request.media, episode: request.episode) }
+
+    private var active: PlaybackRequest {
+        current ?? PlaybackRequest(media: resolvedMedia ?? request.media, episode: request.episode)
+    }
+    private var isSeries: Bool { active.media.isSeries || active.episode != nil }
+
     var body: some View {
         GeometryReader { geometry in
             ZStack {
                 Color.black.ignoresSafeArea()
-                NativeVideoSurface(engine: engine).ignoresSafeArea()
+                PlayerVideoSurface(engine: engine).ignoresSafeArea()
+
                 HStack(spacing: 0) {
                     gestureZone(forward: false)
                     gestureZone(forward: true)
                 }
                 .gesture(MagnifyGesture().onEnded { value in engine.fill = value.magnification > 1 })
-                .gesture(DragGesture(minimumDistance: 70).onEnded { value in if value.translation.height > 120 && abs(value.translation.width) < 80 { dismiss() } })
+                .gesture(DragGesture(minimumDistance: 70).onEnded { value in
+                    if value.translation.height > 120 && abs(value.translation.width) < 80 { dismiss() }
+                })
+
                 if !engine.subtitleText.isEmpty {
-                    VStack { Spacer(); Text(engine.subtitleText)
-                        .font(.system(size: subtitleFontSize(app.preferences.subtitleSize), weight: .semibold))
-                        .foregroundStyle(app.preferences.subtitleColor == "yellow" ? .yellow : .white)
-                        .multilineTextAlignment(.center)
-                        .shadow(color: .black, radius: app.preferences.subtitleStyle == "outline" ? 1 : 0, x: app.preferences.subtitleStyle == "depressed" ? -1 : 1, y: app.preferences.subtitleStyle == "raised" ? 1 : -1)
-                        .padding(8).background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 6))
-                        .padding(.horizontal, 20).padding(.bottom, controls ? 110 : 24)
-                    }.allowsHitTesting(false)
+                    VStack {
+                        Spacer()
+                        Text(engine.subtitleText)
+                            .font(.system(size: subtitleFontSize(app.preferences.subtitleSize), weight: .semibold))
+                            .foregroundStyle(app.preferences.subtitleColor == "yellow" ? .yellow : .white)
+                            .multilineTextAlignment(.center)
+                            .shadow(color: .black, radius: app.preferences.subtitleStyle == "outline" ? 1 : 0,
+                                    x: app.preferences.subtitleStyle == "depressed" ? -1 : 1,
+                                    y: app.preferences.subtitleStyle == "raised" ? 1 : -1)
+                            .padding(8)
+                            .background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 6))
+                            .padding(.horizontal, 20)
+                            .padding(.bottom, controls ? 120 : 24)
+                    }
+                    .allowsHitTesting(false)
                 }
+
                 if controls {
                     VStack(spacing: 0) {
                         topBar
                         Spacer(minLength: 8)
-                        HStack(spacing: 36) {
-                            playerButton("gobackward.10", label: "Reculuar 10 segundos") { engine.seek(engine.position - 10) }
+                        HStack(spacing: 40) {
+                            playerButton("gobackward.10", label: "Recuar 10 segundos") { engine.seek(engine.position - 10) }
                             playerButton(engine.playing ? "pause.fill" : "play.fill", label: engine.playing ? "Pausar" : "Reproduzir") { engine.toggle() }
                             playerButton("goforward.10", label: "Avançar 10 segundos") { engine.seek(engine.position + 10) }
                         }
                         Spacer(minLength: 8)
-                        VStack(spacing: 6) {
-                            Slider(value: Binding(get: { scrubbing ? scrub : engine.position }, set: { scrub = $0 }), in: 0...max(1, engine.duration)) { editing in
+                        VStack(spacing: 10) {
+                            Slider(
+                                value: Binding(get: { scrubbing ? scrub : engine.position }, set: { scrub = $0 }),
+                                in: 0...max(1, engine.duration)
+                            ) { editing in
                                 scrubbing = editing
                                 if !editing { engine.seek(scrub); scheduleHide() }
-                            }.tint(.white).accessibilityLabel("Posição do vídeo")
-                            HStack { Text(time(engine.position)); Spacer(); Text(time(engine.duration)) }.font(.caption.monospacedDigit())
-                        }.padding(16).background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 18))
-                    }.padding(.horizontal, geometry.size.width < 375 ? 12 : 20).padding(.vertical, 12)
+                            }
+                            .tint(.white)
+                            .accessibilityLabel("Posição do vídeo")
+
+                            HStack {
+                                Text(time(engine.position))
+                                Spacer()
+                                if engine.torrentRate > 0 {
+                                    Label("\(engine.torrentRate / 1024) KB/s", systemImage: "arrow.down.circle")
+                                        .font(.caption2.monospacedDigit())
+                                        .foregroundStyle(.white.opacity(0.7))
+                                }
+                                Spacer()
+                                Text(time(engine.duration))
+                            }
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.white.opacity(0.9))
+
+                            quickActions
+                        }
+                        .padding(16)
+                        .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 18))
+                    }
+                    .padding(.horizontal, geometry.size.width < 375 ? 12 : 20)
+                    .padding(.vertical, 12)
                 }
+
                 if engine.loading { ProgressView().tint(.white).allowsHitTesting(false) }
                 if let error = engine.error {
                     VStack(spacing: 16) {
                         Text(error).multilineTextAlignment(.center)
-                        Button("Escolher fonte") { engine.error = nil; panel = .sources }.buttonStyle(.borderedProminent)
+                        Button("Escolher fonte") { engine.error = nil; controls = true; panel = .sources }
+                            .buttonStyle(.borderedProminent)
                         Button("Fechar") { dismiss() }
-                    }.padding(24).frame(maxWidth: 360).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24)).padding(20)
+                    }
+                    .padding(24)
+                    .frame(maxWidth: 360)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
+                    .padding(20)
                 }
             }
         }
-        .statusBarHidden(!controls).persistentSystemOverlays(controls ? .automatic : .hidden)
-        .sheet(item: $panel) { value in NavigationStack { panelView(value) }.presentationDetents([.medium, .large]).presentationDragIndicator(.visible) }
+        .statusBarHidden(!controls)
+        .persistentSystemOverlays(controls ? .automatic : .hidden)
+        .sheet(item: $panel) { value in
+            NavigationStack { panelView(value) }
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
         .task(id: active.videoID) { await prepare() }
         .onChange(of: panel) { _, value in if value == nil { scheduleHide() } else { hideTask?.cancel() } }
-        .onChange(of: scenePhase) { _, phase in if phase != .active { app.recordPlayback(active, position: engine.position, duration: engine.duration) } }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { app.recordPlayback(active, position: engine.position, duration: engine.duration) }
+        }
         .onDisappear {
             hideTask?.cancel()
             if room.isHost { room.broadcastPlayback(position: engine.position, playing: false, rate: engine.speed, videoID: active.videoID) }
-            room.onPlayback = nil; engine.stop()
+            room.onPlayback = nil
+            engine.stop()
         }
     }
+
     private var topBar: some View {
-        HStack(spacing: 12) {
-            Button("Fechar", systemImage: "chevron.down") { dismiss() }.labelStyle(.iconOnly).buttonStyle(.glass).buttonBorderShape(.circle)
-            Text(active.media.name).font(.headline).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
-            if engine.pipAvailable { Button("Picture in Picture", systemImage: "pip.enter") { engine.pip?.startPictureInPicture() }.labelStyle(.iconOnly).buttonStyle(.glass).buttonBorderShape(.circle) }
+        HStack(spacing: 10) {
+            Button("Fechar", systemImage: "chevron.down") { dismiss() }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.glass)
+                .buttonBorderShape(.circle)
+            Text(active.media.name)
+                .font(.headline)
+                .foregroundStyle(.white)
+                .lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if engine.pipAvailable {
+                Button("Picture in Picture", systemImage: "pip.enter") { engine.pip?.startPictureInPicture() }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.circle)
+            }
             AirPlayButton().frame(width: 44, height: 44).accessibilityLabel("AirPlay")
-            Menu {
-                Button("Fontes") { panel = .sources }; Button("Áudio e legendas") { panel = .tracks }
-                Button("Episódios") { panel = .episodes }; Button("Velocidade") { panel = .speed }
-            } label: { Image(systemName: "ellipsis").frame(minWidth: 20, minHeight: 20) }.buttonStyle(.glass).buttonBorderShape(.circle).accessibilityLabel("Opções do player")
+            Button("Áudio e legendas", systemImage: "captions.bubble") { panel = .tracks }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.glass)
+                .buttonBorderShape(.circle)
         }
     }
+
+    private var quickActions: some View {
+        HStack(spacing: 10) {
+            quickAction("Fontes", "antenna.radiowaves.left.and.right") { panel = .sources }
+            quickAction("Áudio e legendas", "captions.bubble") { panel = .tracks }
+            if isSeries {
+                quickAction("Episódios", "rectangle.stack") { panel = .episodes }
+            }
+            quickAction("Velocidade", "speedometer") { panel = .speed }
+            Spacer(minLength: 0)
+        }
+        .padding(.top, 2)
+    }
+
+    private func quickAction(_ title: String, _ symbol: String, _ action: @escaping () -> Void) -> some View {
+        Button { action(); hideTask?.cancel() } label: {
+            VStack(spacing: 4) {
+                Image(systemName: symbol).font(.system(size: 16, weight: .semibold))
+                Text(title).font(.caption2).lineLimit(1)
+            }
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 8)
+        }
+        .buttonStyle(.glass)
+        .buttonBorderShape(.roundedRectangle(radius: 12))
+    }
+
     private func gestureZone(forward: Bool) -> some View {
-        Color.clear.contentShape(Rectangle())
-            .onTapGesture(count: 2) { engine.seek(engine.position + (forward ? 10 : -10)); controls = true; scheduleHide() }
-            .onTapGesture { withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { controls.toggle() }; scheduleHide() }
+        Color.clear
+            .contentShape(Rectangle())
+            .onTapGesture(count: 2) {
+                engine.seek(engine.position + (forward ? 10 : -10))
+                controls = true
+                scheduleHide()
+            }
+            .onTapGesture {
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { controls.toggle() }
+                scheduleHide()
+            }
             .onLongPressGesture(minimumDuration: 0.35, pressing: { pressed in
                 if pressed { previousSpeed = engine.speed } else if engine.speed == 2 { engine.setSpeed(previousSpeed) }
             }, perform: { engine.setSpeed(2) })
             .accessibilityHidden(true)
     }
+
     private func playerButton(_ icon: String, label: String, action: @escaping () -> Void) -> some View {
-        Button { action(); scheduleHide() } label: { Image(systemName: icon).font(.title).frame(width: 44, height: 44) }.buttonStyle(.glass).buttonBorderShape(.circle).accessibilityLabel(label)
+        Button { action(); scheduleHide() } label: {
+            Image(systemName: icon).font(.title).frame(width: 52, height: 52)
+        }
+        .buttonStyle(.glass)
+        .buttonBorderShape(.circle)
+        .accessibilityLabel(label)
     }
+
     @ViewBuilder private func panelView(_ value: PlayerPanel) -> some View {
         List {
             switch value {
             case .sources:
                 if engine.sources.isEmpty { Text("Nenhuma fonte disponível para este título.") }
                 ForEach(engine.sources) { source in
-                    Button { engine.select(source, preferences: app.preferences); panel = nil } label: {
+                    Button { engine.selectSource(source, preferences: app.preferences); panel = nil } label: {
                         HStack {
-                            VStack(alignment: .leading, spacing: 4) { Text(source.displayName); Text(source.addonName ?? source.name ?? "Addon").font(.caption).foregroundStyle(.secondary) }
-                            Spacer(); if engine.selectedSource == source.id { Image(systemName: "checkmark") }
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(source.displayName)
+                                Text(source.addonName ?? source.name ?? "Addon")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Text(source.qualityLabel).font(.caption2).foregroundStyle(.secondary)
+                            if engine.selectedSource == source.id { Image(systemName: "checkmark") }
                         }
                     }
                 }
             case .tracks:
-                Section("Áudio") { ForEach(Array(engine.audioOptions.enumerated()), id: \.offset) { _, option in Button { engine.selectAudio(option) } label: { HStack { Text(option.displayName); Spacer(); if engine.selectedAudio == option.displayName { Image(systemName: "checkmark") } } } } }
+                Section("Áudio") {
+                    ForEach(engine.audioOptions) { option in
+                        Button { engine.selectAudio(option) } label: {
+                            HStack {
+                                Text(option.name)
+                                Spacer()
+                                if engine.selectedAudio == option.name { Image(systemName: "checkmark") }
+                            }
+                        }
+                    }
+                }
                 Section("Legendas embutidas") {
                     Button("Desativar") { engine.selectEmbedded(nil) }
-                    ForEach(Array(engine.subtitleOptions.enumerated()), id: \.offset) { _, option in Button { engine.selectEmbedded(option) } label: { HStack { Text(option.displayName); Spacer(); if engine.selectedSubtitle == option.displayName { Image(systemName: "checkmark") } } } }
+                    ForEach(engine.subtitleOptions) { option in
+                        Button { engine.selectEmbedded(option) } label: {
+                            HStack {
+                                Text(option.name)
+                                Spacer()
+                                if engine.selectedSubtitle == option.name { Image(systemName: "checkmark") }
+                            }
+                        }
+                    }
                 }
-                Section("Legendas externas") { ForEach(engine.externalSubtitles, id: \.url) { subtitle in Button { engine.selectExternal(subtitle) } label: { HStack { Text(subtitle.lang); Spacer(); if engine.selectedSubtitle == subtitle.id { Image(systemName: "checkmark") } } } } }
+                Section("Legendas externas") {
+                    ForEach(engine.externalSubtitles, id: \.url) { subtitle in
+                        Button { engine.selectExternal(subtitle) } label: {
+                            HStack {
+                                Text(subtitle.lang.subtitleLanguageName)
+                                Spacer()
+                                if engine.selectedSubtitle == subtitle.id { Image(systemName: "checkmark") }
+                            }
+                        }
+                    }
+                }
             case .episodes:
-                let videos = active.media.videos ?? []
-                if videos.isEmpty { Text("Este título não tem episódios.") }
-                ForEach(videos.sorted { ($0.season ?? 0, $0.episode ?? 0) < ($1.season ?? 0, $1.episode ?? 0) }) { episode in
-                    Button("T\(episode.season ?? 0) E\(episode.episode ?? 0) · \(episode.title ?? "Episódio")") { switchEpisode(episode); panel = nil }
+                let videos = (active.media.videos ?? [])
+                    .filter { ($0.season ?? 0) > 0 }
+                    .sorted { ($0.season ?? 0, $0.episode ?? 0) < ($1.season ?? 0, $1.episode ?? 0) }
+                if videos.isEmpty {
+                    Text("Este título não tem episódios.")
+                }
+                ForEach(videos) { episode in
+                    Button("T\(episode.season ?? 0) E\(episode.episode ?? 0) · \(episode.title ?? "Episódio")") {
+                        switchEpisode(episode)
+                        panel = nil
+                    }
                 }
             case .speed:
-                ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { speed in Button { engine.setSpeed(Float(speed)); panel = nil } label: { HStack { Text("\(speed.formatted())×"); Spacer(); if engine.speed == Float(speed) { Image(systemName: "checkmark") } } } }
+                ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { speed in
+                    Button { engine.setSpeed(Float(speed)); panel = nil } label: {
+                        HStack {
+                            Text("\(speed.formatted())×")
+                            Spacer()
+                            if engine.speed == Float(speed) { Image(systemName: "checkmark") }
+                        }
+                    }
+                }
             }
-        }.navigationTitle(panelTitle(value)).navigationBarTitleDisplayMode(.inline).toolbar { Button("Fechar") { panel = nil } }
+        }
+        .navigationTitle(panelTitle(value))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { Button("Fechar") { panel = nil } }
     }
-    private func panelTitle(_ value: PlayerPanel) -> String { switch value { case .sources: "Fontes"; case .tracks: "Áudio e legendas"; case .episodes: "Episódios"; case .speed: "Velocidade" } }
+
+    private func panelTitle(_ value: PlayerPanel) -> String {
+        switch value {
+        case .sources: "Fontes"
+        case .tracks: "Áudio e legendas"
+        case .episodes: "Episódios"
+        case .speed: "Velocidade"
+        }
+    }
+
     private func prepare() async {
-        let detailed = await addons.detail(active.media)
+        let detailed = await Deadline.race(seconds: 3) { await addons.detail(active.media) } ?? active.media
         resolvedMedia = detailed
         if current == nil, request.episode == nil, let videos = detailed.videos, !videos.isEmpty {
             let resume = app.progress.first { $0.mediaId == detailed.id && $0.fraction < 0.95 }
             let episode = videos.first { $0.season == resume?.season && $0.episode == resume?.episode }
-                ?? videos.filter { ($0.season ?? 0) > 0 }.sorted { ($0.season ?? 0, $0.episode ?? 0) < ($1.season ?? 0, $1.episode ?? 0) }.first
-            if let episode { current = PlaybackRequest(media: detailed, episode: episode); return }
+                ?? videos.filter { ($0.season ?? 0) > 0 }
+                    .sorted { ($0.season ?? 0, $0.episode ?? 0) < ($1.season ?? 0, $1.episode ?? 0) }
+                    .first
+            if let episode {
+                current = PlaybackRequest(media: detailed, episode: episode)
+                return
+            }
         }
         let entry = app.progress.first { $0.key == active.media.key + ":" + active.videoID }
         engine.onTick = { position, duration in
-            if Int(position) - lastSaved >= 5 || Int(position) < lastSaved { lastSaved = Int(position); app.recordPlayback(active, position: position, duration: duration) }
-            if room.isHost && Int(position).isMultiple(of: 2) { room.broadcastPlayback(position: position, playing: engine.playing, rate: engine.speed, videoID: active.videoID) }
+            if Int(position) - lastSaved >= 5 || Int(position) < lastSaved {
+                lastSaved = Int(position)
+                app.recordPlayback(active, position: position, duration: duration)
+            }
+            if room.isHost && Int(position).isMultiple(of: 2) {
+                room.broadcastPlayback(position: position, playing: engine.playing, rate: engine.speed, videoID: active.videoID)
+            }
         }
-        engine.onTransport = { position, playing, speed in if room.isHost { room.broadcastPlayback(position: position, playing: playing, rate: speed, videoID: active.videoID) } }
+        engine.onTransport = { position, playing, speed in
+            if room.isHost { room.broadcastPlayback(position: position, playing: playing, rate: speed, videoID: active.videoID) }
+        }
         room.onPlayback = { state in
             guard state.videoID == active.videoID else {
-                if !room.isHost, let episode = active.media.videos?.first(where: { $0.id == state.videoID }) { switchEpisode(episode) }
+                if !room.isHost, let episode = active.media.videos?.first(where: { $0.id == state.videoID }) {
+                    switchEpisode(episode)
+                }
                 return
             }
             let elapsed = state.playing ? max(0, min(5, Date().timeIntervalSince1970 - state.sentAt)) * Double(state.rate) : 0
@@ -164,13 +352,45 @@ struct PlayerScreen: View {
         engine.onEnd = {
             app.recordPlayback(active, position: engine.duration, duration: engine.duration)
             guard app.preferences.autoPlayNext, let currentEpisode = active.episode else { return }
-            let videos = (active.media.videos ?? []).filter { ($0.season ?? 0) > 0 }.sorted { ($0.season ?? 0, $0.episode ?? 0) < ($1.season ?? 0, $1.episode ?? 0) }
-            if let index = videos.firstIndex(where: { $0.id == currentEpisode.id }), index + 1 < videos.count { switchEpisode(videos[index + 1]) }
+            let videos = (active.media.videos ?? [])
+                .filter { ($0.season ?? 0) > 0 }
+                .sorted { ($0.season ?? 0, $0.episode ?? 0) < ($1.season ?? 0, $1.episode ?? 0) }
+            if let index = videos.firstIndex(where: { $0.id == currentEpisode.id }), index + 1 < videos.count {
+                switchEpisode(videos[index + 1])
+            }
         }
-        await engine.prepare(request: active, addons: addons, preferences: app.preferences, resume: (entry?.fraction ?? 1) < 0.95 ? (entry?.position ?? 0) : 0)
+        await engine.prepare(
+            request: active,
+            addons: addons,
+            preferences: app.preferences,
+            resume: (entry?.fraction ?? 1) < 0.95 ? (entry?.position ?? 0) : 0
+        )
         scheduleHide()
     }
-    private func switchEpisode(_ episode: Episode) { app.recordPlayback(active, position: engine.position, duration: engine.duration); engine.player.pause(); current = PlaybackRequest(media: active.media, episode: episode); lastSaved = -10 }
-    private func scheduleHide() { hideTask?.cancel(); guard controls, panel == nil else { return }; hideTask = Task { try? await Task.sleep(for: .seconds(4)); guard !Task.isCancelled, engine.playing, !scrubbing else { return }; controls = false } }
-    private func time(_ seconds: Double) -> String { guard seconds.isFinite else { return "0:00" }; let value = Int(max(0, seconds)); return value >= 3600 ? String(format: "%d:%02d:%02d", value / 3600, value / 60 % 60, value % 60) : String(format: "%d:%02d", value / 60, value % 60) }
+
+    private func switchEpisode(_ episode: Episode) {
+        app.recordPlayback(active, position: engine.position, duration: engine.duration)
+        engine.player.pause()
+        engine.vlc.stop()
+        current = PlaybackRequest(media: active.media, episode: episode)
+        lastSaved = -10
+    }
+
+    private func scheduleHide() {
+        hideTask?.cancel()
+        guard controls, panel == nil else { return }
+        hideTask = Task {
+            try? await Task.sleep(for: .seconds(7))
+            guard !Task.isCancelled, engine.playing, !scrubbing else { return }
+            controls = false
+        }
+    }
+
+    private func time(_ seconds: Double) -> String {
+        guard seconds.isFinite else { return "0:00" }
+        let value = Int(max(0, seconds))
+        return value >= 3600
+            ? String(format: "%d:%02d:%02d", value / 3600, value / 60 % 60, value % 60)
+            : String(format: "%d:%02d", value / 60, value % 60)
+    }
 }

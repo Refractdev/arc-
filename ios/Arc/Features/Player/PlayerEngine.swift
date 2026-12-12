@@ -1,10 +1,22 @@
 import SwiftUI
 import AVKit
 import CoreMedia
+import MobileVLCKit
+
+struct TrackOption: Identifiable, Hashable {
+    let id: Int
+    let name: String
+    let language: String?
+}
 
 @MainActor
-final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureInPictureControllerDelegate {
+final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureInPictureControllerDelegate, VLCMediaPlayerDelegate {
+    enum Backend { case native, vlc }
+
     let player = AVPlayer()
+    let vlc = VLCMediaPlayer()
+
+    @Published var backend: Backend = .native
     @Published var playing = false
     @Published var position = 0.0
     @Published var duration = 0.0
@@ -12,20 +24,24 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     @Published var error: String?
     @Published var sources: [StreamSource] = []
     @Published var selectedSource: String?
-    @Published var audioOptions: [AVMediaSelectionOption] = []
-    @Published var subtitleOptions: [AVMediaSelectionOption] = []
+    @Published var audioOptions: [TrackOption] = []
+    @Published var subtitleOptions: [TrackOption] = []
     @Published var externalSubtitles: [SubtitleSource] = []
     @Published var subtitleText = ""
-    @Published var selectedSubtitle = "embedded"
+    @Published var selectedSubtitle = "off"
     @Published var selectedAudio = ""
     @Published var speed: Float = 1
     @Published var fill = false
     @Published var pipAvailable = false
     @Published var pipActive = false
+    @Published var torrentPeers = 0
+    @Published var torrentRate = 0
+
     var pip: AVPictureInPictureController?
     var onTick: ((Double, Double) -> Void)?
     var onEnd: (() -> Void)?
     var onTransport: ((Double, Bool, Float) -> Void)?
+
     private var observer: Any?
     private var status: NSKeyValueObservation?
     private var pipObservation: NSKeyValueObservation?
@@ -37,76 +53,189 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     private var previousTick = -1
     private var loadTask: Task<Void, Never>?
     private var subtitleTask: Task<Void, Never>?
+    private var selectTask: Task<Void, Never>?
+    private var selectSourceTask: Task<Void, Never>?
+    private var stallTask: Task<Void, Never>?
     private var initialOffset = 0.0
+    private var failed = Set<String>()
+    private var attempts = 0
+    private var preferences: Preferences?
+    private var startedAt = Date()
+
     override init() {
         super.init()
+        vlc.delegate = self
         observer = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { [weak self] time in
-            Task { @MainActor in self?.tick(time) }
+            Task { @MainActor in
+                guard let self, self.backend == .native else { return }
+                self.tick(time)
+            }
         }
         playingObservation = player.observe(\.timeControlStatus, options: [.initial, .new]) { [weak self] player, _ in
-            Task { @MainActor in self?.playing = player.timeControlStatus == .playing; self?.loading = player.timeControlStatus == .waitingToPlayAtSpecifiedRate }
+            Task { @MainActor in
+                guard let self, self.backend == .native else { return }
+                self.playing = player.timeControlStatus == .playing
+                self.loading = player.timeControlStatus == .waitingToPlayAtSpecifiedRate
+            }
         }
         endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: nil, queue: .main) { [weak self] notification in
             Task { @MainActor in
-                guard let self, let item = notification.object as? AVPlayerItem, item === self.player.currentItem else { return }
+                guard let self, self.backend == .native, let item = notification.object as? AVPlayerItem, item === self.player.currentItem else { return }
                 self.onEnd?()
             }
         }
     }
+
     func attach(_ layer: AVPlayerLayer) {
         guard pip == nil, AVPictureInPictureController.isPictureInPictureSupported() else { return }
-        pip = AVPictureInPictureController(playerLayer: layer); pip?.delegate = self
+        pip = AVPictureInPictureController(playerLayer: layer)
+        pip?.delegate = self
         pip?.canStartPictureInPictureAutomaticallyFromInline = true
         pipObservation = pip?.observe(\.isPictureInPicturePossible, options: [.initial, .new]) { [weak self] controller, _ in
             Task { @MainActor in self?.pipAvailable = controller.isPictureInPicturePossible }
         }
     }
+
     func prepare(request: PlaybackRequest, addons: AddonStore, preferences: Preferences, resume: Double) async {
-        do { try AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback); try AVAudioSession.sharedInstance().setActive(true) }
-        catch { self.error = "Não foi possível iniciar o áudio." }
-        loading = true; error = nil; initialOffset = max(0, resume)
-        speed = Float(preferences.defaultPlaybackSpeed); fill = preferences.videoFit == "cover"
-        sources = await addons.streams(request.media, videoID: request.videoID)
+        self.preferences = preferences
+        do {
+            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+            try AVAudioSession.sharedInstance().setActive(true)
+        } catch {
+            self.error = "Não foi possível iniciar o áudio."
+        }
+        loading = true
+        error = nil
+        initialOffset = max(0, resume)
+        speed = Float(preferences.defaultPlaybackSpeed)
+        fill = preferences.videoFit == "cover"
+        failed.removeAll()
+        attempts = 0
+        sources = StreamResolver.rank(await addons.streams(request.media, videoID: request.videoID), preferences: preferences)
         guard !Task.isCancelled else { return }
-        position = 0; duration = 0; selectedSource = nil; cues = []; subtitleText = ""
-        let preferred = sources.first { $0.playableURL != nil && (preferences.defaultQuality == "Auto" || ($0.displayName + ($0.name ?? "")).localizedCaseInsensitiveContains(preferences.defaultQuality)) }
-        if let first = preferred ?? sources.first(where: { $0.playableURL != nil }) { select(first, preferences: preferences) }
-        else if !preferences.streamingServerUrl.isEmpty, let torrent = sources.first(where: { $0.infoHash != nil }) { select(torrent, preferences: preferences) }
-        else { loading = false; error = sources.isEmpty ? "Nenhuma fonte disponível. Adiciona ou configura um addon nas Definições." : "Estas fontes precisam de um servidor Stremio ou de uma ligação HLS/MP4. AVPlayer não abre magnet ou MKV diretamente." }
+        if sources.isEmpty {
+            loading = false
+            error = "Nenhuma fonte disponível. Verifica os addons nas Definições."
+            return
+        }
+        await playNext()
+        guard !Task.isCancelled else { return }
+        await loadSubtitles(request: request, addons: addons)
+    }
+
+    private func playNext() async {
+        guard attempts < 3 else {
+            loading = false
+            if sources.allSatisfy({ $0.playbackKind == .unavailable }) {
+                error = "Estas fontes não são reproduzíveis neste iPhone."
+            } else {
+                error = "Nenhuma fonte respondeu. Tenta novamente ou escolhe uma fonte manualmente."
+            }
+            return
+        }
+        guard let next = sources.first(where: { !failed.contains($0.id) && $0.playbackKind != .unavailable }) else {
+            loading = false
+            error = "Nenhuma fonte respondeu. Tenta novamente ou escolhe uma fonte manualmente."
+            return
+        }
+        attempts += 1
+        await play(next)
+    }
+
+    private func attemptFallback() {
+        selectTask?.cancel()
+        selectTask = Task { [weak self] in
+            guard let self else { return }
+            await self.playNext()
+        }
+    }
+
+    private func loadSubtitles(request: PlaybackRequest, addons: AddonStore) async {
         externalSubtitles = sources.flatMap { $0.subtitles ?? [] }
         for addon in addons.addons(withResource: "subtitles") {
             guard !Task.isCancelled else { return }
             externalSubtitles += (try? await addon.client.subtitles(type: request.media.type, id: request.videoID)) ?? []
         }
-        var seen = Set<String>(); externalSubtitles = externalSubtitles.filter { seen.insert($0.url).inserted }
-    }
-    func select(_ source: StreamSource, preferences: Preferences) {
-        var url = source.playableURL
-        if url == nil, let hash = source.infoHash, hash.range(of: "^[a-fA-F0-9]{40}$", options: .regularExpression) != nil,
-           let server = URL(string: preferences.streamingServerUrl), ["http", "https"].contains(server.scheme ?? ""), server.host != nil {
-            url = server.appendingPathComponent(hash).appendingPathComponent(String(source.fileIdx ?? 0))
+        var seen = Set<String>()
+        externalSubtitles = externalSubtitles.filter { seen.insert($0.url).inserted }
+        if let preferred = preferences?.subtitleLanguage, preferred != "off" {
+            if let match = externalSubtitles.first(where: { $0.lang.subtitleLanguageCode == preferred }) {
+                selectExternal(match)
+            }
         }
-        guard let url else { error = "Fonte incompatível com AVPlayer. Escolhe HLS/MP4 ou configura um servidor Stremio."; return }
-        initialOffset = max(initialOffset, position); selectedSource = source.id; loading = true; error = nil
-        loadTask?.cancel(); status?.invalidate(); player.pause()
+    }
+
+    private func play(_ source: StreamSource) async {
+        guard let preferences else { return }
+        startedAt = Date()
+        selectedSource = source.id
+        loading = true
+        error = nil
+        stopPlayback(keepSourceList: true)
+
+        do {
+            let url: URL
+            switch source.playbackKind {
+            case .native, .vlc:
+                guard let direct = source.directURL else { throw TorrentError.invalidHash }
+                url = direct
+            case .torrent:
+                if !preferences.streamingServerUrl.isEmpty,
+                   let server = URL(string: preferences.streamingServerUrl),
+                   let hash = source.infoHash {
+                    url = server.appendingPathComponent(hash).appendingPathComponent(String(source.fileIdx ?? 0))
+                } else {
+                    url = try await TorrentStreamer.shared.stream(for: source)
+                }
+            case .unavailable:
+                throw TorrentError.invalidHash
+            }
+
+            guard !Task.isCancelled else { return }
+            let useVLC = source.playbackKind == .vlc || (source.playbackKind == .torrent && !["mp4", "m4v", "mov"].contains(source.pathExtensionHint))
+            if useVLC {
+                startVLC(url: url, options: source)
+            } else {
+                startNative(url: url)
+            }
+            scheduleStallWatchdog(source: source)
+        } catch {
+            failed.insert(source.id)
+            loading = true
+            await playNext()
+        }
+    }
+
+    private func startNative(url: URL) {
+        backend = .native
+        vlc.stop()
+        player.pause()
+        loadTask?.cancel()
+        status?.invalidate()
         let item = AVPlayerItem(url: url)
-        let edge: CFString = preferences.subtitleStyle == "outline" ? kCMTextMarkupCharacterEdgeStyle_Uniform : preferences.subtitleStyle == "raised" ? kCMTextMarkupCharacterEdgeStyle_Raised : preferences.subtitleStyle == "depressed" ? kCMTextMarkupCharacterEdgeStyle_Depressed : kCMTextMarkupCharacterEdgeStyle_None
-        let color = CGColor(srgbRed: 1, green: 1, blue: preferences.subtitleColor == "yellow" ? 0 : 1, alpha: 1)
+        let edge: CFString = preferences?.subtitleStyle == "outline" ? kCMTextMarkupCharacterEdgeStyle_Uniform : preferences?.subtitleStyle == "raised" ? kCMTextMarkupCharacterEdgeStyle_Raised : preferences?.subtitleStyle == "depressed" ? kCMTextMarkupCharacterEdgeStyle_Depressed : kCMTextMarkupCharacterEdgeStyle_None
+        let color = CGColor(srgbRed: 1, green: 1, blue: preferences?.subtitleColor == "yellow" ? 0 : 1, alpha: 1)
         let attributes: [String: Any] = [
             kCMTextMarkupAttribute_ForegroundColorARGB as String: color,
-            kCMTextMarkupAttribute_RelativeFontSize as String: subtitleFontSize(preferences.subtitleSize) * 5,
+            kCMTextMarkupAttribute_RelativeFontSize as String: subtitleFontSize(preferences?.subtitleSize ?? "medium") * 5,
             kCMTextMarkupAttribute_CharacterEdgeStyle as String: edge
         ]
         if let rule = AVTextStyleRule(textMarkupAttributes: attributes) { item.textStyleRules = [rule] }
         player.replaceCurrentItem(with: item)
         status = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
             Task { @MainActor in
-                guard let self, item === self.player.currentItem else { return }
-                if item.status == .failed { self.error = "A fonte não pôde ser reproduzida. Escolhe outra fonte."; self.loading = false }
+                guard let self, self.backend == .native, item === self.player.currentItem else { return }
+                if item.status == .failed {
+                    if let id = self.selectedSource { self.failed.insert(id) }
+                    self.attemptFallback()
+                }
                 if item.status == .readyToPlay {
                     self.loading = false
-                    if self.initialOffset > 0 { self.player.seek(to: CMTime(seconds: self.initialOffset, preferredTimescale: 600)) }
-                    self.initialOffset = 0; self.player.playImmediately(atRate: self.speed)
+                    if self.initialOffset > 0 {
+                        self.player.seek(to: CMTime(seconds: self.initialOffset, preferredTimescale: 600))
+                    }
+                    self.initialOffset = 0
+                    self.player.playImmediately(atRate: self.speed)
                 }
             }
         }
@@ -115,83 +244,331 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
                 audioGroup = try await item.asset.loadMediaSelectionGroup(for: .audible)
                 subtitleGroup = try await item.asset.loadMediaSelectionGroup(for: .legible)
                 guard !Task.isCancelled, item === player.currentItem else { return }
-                audioOptions = audioGroup?.options ?? []; subtitleOptions = subtitleGroup?.options ?? []
-                if preferences.audioLanguage != "all", let audioGroup, let option = audioOptions.first(where: { $0.locale?.language.languageCode?.identifier == preferences.audioLanguage }) { item.select(option, in: audioGroup); selectedAudio = option.displayName }
-                if let subtitleGroup {
-                    let preferred = subtitleOptions.first { $0.locale?.language.languageCode?.identifier == preferences.subtitleLanguage }
-                    item.select(preferred, in: subtitleGroup); selectedSubtitle = preferred?.displayName ?? "off"
+                audioOptions = audioGroup?.options.trackOptions ?? []
+                subtitleOptions = subtitleGroup?.options.trackOptions ?? []
+                if let preferred = preferences?.audioLanguage, preferred != "all",
+                   let audioGroup, let option = audioGroup.options.first(where: { $0.locale?.language.languageCode?.identifier == preferred }) {
+                    item.select(option, in: audioGroup)
+                    selectedAudio = option.name
                 }
-            } catch { /* Track selection is optional; playback errors are observed on the item. */ }
+                if let subtitleGroup, let preferred = preferences?.subtitleLanguage, preferred != "off",
+                   let option = subtitleGroup.options.first(where: { $0.locale?.language.languageCode?.identifier == preferred }) {
+                    item.select(option, in: subtitleGroup)
+                    selectedSubtitle = option.name
+                }
+            } catch { }
         }
     }
-    func selectAudio(_ option: AVMediaSelectionOption) { if let audioGroup { player.currentItem?.select(option, in: audioGroup); selectedAudio = option.displayName } }
-    func selectEmbedded(_ option: AVMediaSelectionOption?) {
-        subtitleTask?.cancel(); cues = []; subtitleText = ""; selectedSubtitle = option?.displayName ?? "off"
-        if let subtitleGroup { player.currentItem?.select(option, in: subtitleGroup) }
+
+    private func startVLC(url: URL, options: StreamSource) {
+        backend = .vlc
+        player.pause()
+        status?.invalidate()
+        cues = []
+        subtitleText = ""
+        vlc.stop()
+        let media = VLCMedia(url: url)
+        media.addOptions([
+            "network-caching": 1500,
+            "clock-jitter": 0,
+            "clock-synchro": 0
+        ])
+        vlc.media = media
+        vlc.rate = speed
+        vlc.play()
+        selectedAudio = "Original"
+        selectedSubtitle = "off"
+        _ = options
     }
+
+    private func loadVLCTracks(preferredAudio: String, preferredSubtitle: String) {
+        guard backend == .vlc else { return }
+        audioOptions = vlc.audioTrackIndexes.enumerated().map { index, value in
+            let number = (value as? NSNumber)?.intValue ?? index
+            let name = index < vlc.audioTrackNames.count ? (vlc.audioTrackNames[index] as? String ?? "Áudio \(index + 1)") : "Áudio \(index + 1)"
+            return TrackOption(id: number, name: name, language: nil)
+        }
+        subtitleOptions = vlc.videoSubTitlesIndexes.enumerated().map { index, value in
+            let number = (value as? NSNumber)?.intValue ?? index
+            let name = index < vlc.videoSubTitlesNames.count ? (vlc.videoSubTitlesNames[index] as? String ?? "Legenda \(index + 1)") : "Legenda \(index + 1)"
+            return TrackOption(id: number, name: name, language: nil)
+        }
+        for option in audioOptions where option.name.subtitleLanguageCode == preferredAudio || option.name.localizedCaseInsensitiveContains(languageName(preferredAudio)) {
+            vlc.currentAudioTrackIndex = Int32(option.id)
+            selectedAudio = option.name
+            break
+        }
+        if preferredSubtitle != "off" {
+            for option in subtitleOptions where option.name.subtitleLanguageCode == preferredSubtitle || option.name.localizedCaseInsensitiveContains(languageName(preferredSubtitle)) {
+                vlc.currentVideoSubTitleIndex = Int32(option.id)
+                selectedSubtitle = option.name
+                break
+            }
+        }
+    }
+
+    private func scheduleStallWatchdog(source: StreamSource) {
+        stallTask?.cancel()
+        stallTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(14))
+            guard let self, !Task.isCancelled, self.loading, self.selectedSource == source.id else { return }
+            self.failed.insert(source.id)
+            self.attemptFallback()
+        }
+    }
+
+    func selectSource(_ source: StreamSource, preferences: Preferences) {
+        self.preferences = preferences
+        failed.removeAll()
+        attempts = 0
+        error = nil
+        selectSourceTask?.cancel()
+        selectSourceTask = Task { [weak self] in
+            guard let self else { return }
+            self.attempts = 1
+            await self.play(source)
+        }
+    }
+
+    func selectAudio(_ option: TrackOption) {
+        if backend == .vlc {
+            vlc.currentAudioTrackIndex = Int32(option.id)
+        } else if let audioGroup {
+            let options = Array(audioGroup.options)
+            if option.id < options.count { player.currentItem?.select(options[option.id], in: audioGroup) }
+        }
+        selectedAudio = option.name
+    }
+
+    func selectEmbedded(_ option: TrackOption?) {
+        subtitleTask?.cancel()
+        cues = []
+        subtitleText = ""
+        selectedSubtitle = option?.name ?? "off"
+        if backend == .vlc {
+            vlc.currentVideoSubTitleIndex = Int32(option?.id ?? -1)
+        } else if let subtitleGroup {
+            let options = Array(subtitleGroup.options)
+            if let option, option.id < options.count {
+                player.currentItem?.select(options[option.id], in: subtitleGroup)
+            } else {
+                player.currentItem?.select(nil, in: subtitleGroup)
+            }
+        }
+    }
+
     func selectExternal(_ source: SubtitleSource) {
-        selectEmbedded(nil); selectedSubtitle = source.id
+        selectEmbedded(nil)
+        selectedSubtitle = source.id
+        guard let url = URL(string: source.url), ["http", "https"].contains(url.scheme ?? "") else { return }
+        if backend == .vlc {
+            vlc.addPlaybackSlave(url, type: .subtitle, enforce: true)
+            return
+        }
         subtitleTask = Task {
             do {
-                guard let url = URL(string: source.url), ["http", "https"].contains(url.scheme ?? "") else { throw AddonError.invalidURL }
                 let (data, response) = try await AddonClient.session.data(from: url)
-                guard (response as? HTTPURLResponse)?.statusCode == 200, data.count < 5_000_000, let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else { throw AddonError.unavailable }
+                guard (response as? HTTPURLResponse)?.statusCode == 200, data.count < 5_000_000,
+                      let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else {
+                    throw AddonError.unavailable
+                }
                 guard !Task.isCancelled else { return }
                 cues = SubtitleParser.parse(text)
                 if cues.isEmpty { error = "Legendas inválidas. Escolhe um ficheiro SRT ou WebVTT." }
-            } catch { if !Task.isCancelled { self.error = "Não foi possível carregar as legendas." } }
+            } catch {
+                if !Task.isCancelled { self.error = "Não foi possível carregar as legendas." }
+            }
         }
     }
+
     func toggle() {
         let shouldPlay = !playing
-        if shouldPlay { player.playImmediately(atRate: speed) } else { player.pause() }
+        if backend == .vlc {
+            if shouldPlay { vlc.play() } else { vlc.pause() }
+        } else {
+            if shouldPlay { player.playImmediately(atRate: speed) } else { player.pause() }
+        }
+        playing = shouldPlay
         onTransport?(position, shouldPlay, speed)
     }
+
     func seek(_ value: Double, notify: Bool = true) {
         let target = max(0, duration > 0 ? min(value, duration) : value)
-        player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        if backend == .vlc {
+            if duration > 0 { vlc.position = Float(target / duration) }
+            else { vlc.time = VLCTime(int: Int32(target * 1000)) }
+        } else {
+            player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        }
         position = target
         if notify { onTransport?(target, playing, speed) }
     }
-    func setSpeed(_ value: Float) { speed = value; if playing { player.rate = value }; onTransport?(position, playing, value) }
+
+    func setSpeed(_ value: Float) {
+        speed = value
+        if backend == .vlc { vlc.rate = value } else if playing { player.rate = value }
+        onTransport?(position, playing, value)
+    }
+
     func sync(position: Double, playing: Bool, rate: Float) {
         if abs(self.position - position) > 1.2 { seek(position, notify: false) }
         speed = rate
-        if playing { player.playImmediately(atRate: rate) } else { player.pause() }
+        if backend == .vlc {
+            vlc.rate = rate
+            if playing { if !vlc.isPlaying { vlc.play() } } else { vlc.pause() }
+        } else {
+            if playing { player.playImmediately(atRate: rate) } else { player.pause() }
+        }
     }
+
     private func tick(_ time: CMTime) {
-        let current = time.seconds; guard current.isFinite else { return }; position = current
+        let current = time.seconds
+        guard current.isFinite else { return }
+        position = current
         if let value = player.currentItem?.duration.seconds, value.isFinite { duration = max(0, value) }
         subtitleText = cues.last { $0.start <= current && $0.end >= current }?.text ?? ""
         let tick = Int(current)
         if tick != previousTick { previousTick = tick; onTick?(position, duration) }
     }
+
+    private func update(position current: Double, duration known: Double) {
+        guard current.isFinite else { return }
+        position = current
+        if known.isFinite, known > 0 { duration = known }
+        let tick = Int(current)
+        if tick != previousTick { previousTick = tick; onTick?(position, duration) }
+    }
+
     func stop() {
-        player.pause(); onTick?(position, duration)
-        loadTask?.cancel(); subtitleTask?.cancel(); status?.invalidate(); pipObservation?.invalidate(); playingObservation?.invalidate()
+        stopPlayback(keepSourceList: false)
+        onTick?(position, duration)
         if let observer { player.removeTimeObserver(observer); self.observer = nil }
         if let endObserver { NotificationCenter.default.removeObserver(endObserver); self.endObserver = nil }
-        player.replaceCurrentItem(with: nil); pip?.delegate = nil; pip = nil
-        onTick = nil; onEnd = nil; onTransport = nil
+        pipObservation?.invalidate()
+        playingObservation?.invalidate()
+        pip?.delegate = nil
+        pip = nil
+        onTick = nil
+        onEnd = nil
+        onTransport = nil
+        TorrentStreamer.shared.stop()
     }
+
+    private func stopPlayback(keepSourceList: Bool) {
+        loadTask?.cancel(); subtitleTask?.cancel(); stallTask?.cancel()
+        status?.invalidate(); status = nil
+        if backend == .vlc { vlc.stop() } else { player.pause() }
+        player.replaceCurrentItem(with: nil)
+        if !keepSourceList { sources = [] }
+        audioOptions = []; subtitleOptions = []
+    }
+
+    nonisolated func mediaPlayerStateChanged(_ aNotification: Notification) {
+        Task { @MainActor in
+            guard backend == .vlc else { return }
+            let state = vlc.state
+            switch state {
+            case .playing, .buffering:
+                playing = state == .playing
+                loading = state == .buffering
+                if state == .playing { loading = false }
+                duration = Double(vlc.media.length.intValue) / 1000
+            case .paused:
+                playing = false
+                loading = false
+            case .ended:
+                playing = false
+                onEnd?()
+            case .error:
+                playing = false
+                loading = false
+                if let id = selectedSource { failed.insert(id) }
+                attemptFallback()
+            case .stopped:
+                playing = false
+            default:
+                break
+            }
+        }
+    }
+
+    nonisolated func mediaPlayerTimeChanged(_ aNotification: Notification) {
+        Task { @MainActor in
+            guard backend == .vlc else { return }
+            update(position: Double(vlc.time.intValue) / 1000, duration: Double(vlc.media.length.intValue) / 1000)
+            torrentPeers = TorrentStreamer.shared.peers
+            torrentRate = TorrentStreamer.shared.downloadRate
+        }
+    }
+
     func pictureInPictureControllerDidStartPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) { pipActive = true }
     func pictureInPictureControllerDidStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) { pipActive = false }
     func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, failedToStartPictureInPictureWithError error: Error) { self.error = "Picture in Picture indisponível neste momento." }
     func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void) { completionHandler(true) }
+
+    private func languageName(_ code: String) -> String {
+        Locale(identifier: "pt").localizedString(forLanguageCode: code) ?? code
+    }
 }
+
+private extension Array where Element == AVMediaSelectionOption {
+    var trackOptions: [TrackOption] {
+        enumerated().map { index, option in
+            TrackOption(id: index, name: option.displayName, language: option.locale?.language.languageCode?.identifier)
+        }
+    }
+}
+
 final class PlayerSurface: UIView {
     override class var layerClass: AnyClass { AVPlayerLayer.self }
     var videoLayer: AVPlayerLayer { layer as! AVPlayerLayer }
 }
+
 struct NativeVideoSurface: UIViewRepresentable {
     @ObservedObject var engine: PlayerEngine
     func makeUIView(context: Context) -> PlayerSurface {
-        let view = PlayerSurface(); view.backgroundColor = .black; view.videoLayer.player = engine.player
-        engine.attach(view.videoLayer); return view
+        let view = PlayerSurface()
+        view.backgroundColor = .black
+        view.videoLayer.player = engine.player
+        engine.attach(view.videoLayer)
+        return view
     }
-    func updateUIView(_ view: PlayerSurface, context: Context) { view.videoLayer.videoGravity = engine.fill ? .resizeAspectFill : .resizeAspect }
+    func updateUIView(_ view: PlayerSurface, context: Context) {
+        view.videoLayer.videoGravity = engine.fill ? .resizeAspectFill : .resizeAspect
+    }
 }
+
+struct VLCVideoView: UIViewRepresentable {
+    let player: VLCMediaPlayer
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.backgroundColor = .black
+        player.drawable = view
+        return view
+    }
+    func updateUIView(_ uiView: UIView, context: Context) {
+        if player.drawable as? UIView !== uiView { player.drawable = uiView }
+    }
+}
+
+struct PlayerVideoSurface: View {
+    @ObservedObject var engine: PlayerEngine
+    var body: some View {
+        if engine.backend == .vlc {
+            VLCVideoView(player: engine.vlc)
+        } else {
+            NativeVideoSurface(engine: engine)
+        }
+    }
+}
+
 struct AirPlayButton: UIViewRepresentable {
-    func makeUIView(context: Context) -> AVRoutePickerView { let view = AVRoutePickerView(); view.tintColor = .white; view.activeTintColor = .systemRed; view.prioritizesVideoDevices = true; return view }
-    func updateUIView(_ view: AVRoutePickerView, context: Context) {}
+    func makeUIView(context: Context) -> AVRoutePickerView {
+        let view = AVRoutePickerView()
+        view.tintColor = .white
+        view.activeTintColor = .systemRed
+        view.prioritizesVideoDevices = true
+        return view
+    }
+    func updateUIView(_ uiView: AVRoutePickerView, context: Context) {}
 }

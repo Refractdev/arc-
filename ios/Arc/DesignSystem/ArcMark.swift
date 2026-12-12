@@ -1,32 +1,33 @@
 import SwiftUI
 
-/// The arc logo, drawn with the same geometry as `public/icon.svg`
-/// (512 x 512 viewBox) so the app mark matches the web brand exactly.
+/// The arc mark: an eye with a red pupil, matching public/icon.svg.
 struct ArcMark: View {
     var size: CGFloat = 88
 
     var body: some View {
-        ZStack {
-            Circle()
-                .trim(from: 0.1266, to: 0.8734)
-                .stroke(Color.white, style: StrokeStyle(lineWidth: size * 0.09375, lineCap: .round))
-                .frame(width: size * 0.5469, height: size * 0.5469)
-
-            ArcTriangle()
-                .fill(Theme.logoBlue)
-                .frame(width: size, height: size)
-        }
-        .frame(width: size, height: size)
-        .accessibilityHidden(true)
+        EyeShape()
+            .stroke(Color.white, style: StrokeStyle(lineWidth: size * 0.066, lineCap: .round, lineJoin: .round))
+            .overlay(Circle().fill(Theme.accent).frame(width: size * 0.156, height: size * 0.156))
+            .frame(width: size, height: size * 0.62)
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
     }
 }
 
-struct ArcTriangle: Shape {
+struct EyeShape: Shape {
     func path(in rect: CGRect) -> Path {
         var path = Path()
-        path.move(to: CGPoint(x: rect.minX + rect.width * 0.4453, y: rect.minY + rect.height * 0.3809))
-        path.addLine(to: CGPoint(x: rect.minX + rect.width * 0.6563, y: rect.minY + rect.height * 0.5000))
-        path.addLine(to: CGPoint(x: rect.minX + rect.width * 0.4453, y: rect.minY + rect.height * 0.6191))
+        let left = CGPoint(x: rect.minX + rect.width * 0.03, y: rect.midY)
+        let right = CGPoint(x: rect.maxX - rect.width * 0.03, y: rect.midY)
+        path.move(to: left)
+        path.addQuadCurve(
+            to: right,
+            control: CGPoint(x: rect.midX, y: rect.minY + rect.height * 0.12)
+        )
+        path.addQuadCurve(
+            to: left,
+            control: CGPoint(x: rect.midX, y: rect.maxY - rect.height * 0.12)
+        )
         path.closeSubpath()
         return path
     }

@@ -15,7 +15,7 @@ jobs:
   build:
     name: Build unsigned IPA
     runs-on: macos-26
-    timeout-minutes: 40
+    timeout-minutes: 90
 
     steps:
       - name: Checkout
@@ -26,6 +26,9 @@ jobs:
           xcodebuild -version
           xcode-select -p
           sw_vers
+
+      - name: Fetch playback frameworks
+        run: bash ios/scripts/bootstrap.sh
 
       - name: Install XcodeGen
         run: brew install xcodegen

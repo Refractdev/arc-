@@ -6,41 +6,50 @@ struct PosterCard: View {
     var badge: String? = nil
     var progress: Double? = nil
     var symbol: String = "film"
-    var imageURL: URL? = nil
+    var posterURL: URL? = nil
     var width: CGFloat = 132
+    var showsText = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            ZStack(alignment: .topLeading) {
-                AsyncPoster(url: imageURL, symbol: symbol)
-                    .frame(width: width, height: width * 1.5)
-                    .clipShape(RoundedRectangle(cornerRadius: Theme.radiusSmall, style: .continuous))
+            ZStack(alignment: .topTrailing) {
+                AsyncPoster(url: posterURL, symbol: symbol, width: width * 3)
+                    .aspectRatio(2 / 3, contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.radiusMedium, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: Theme.radiusMedium, style: .continuous)
+                            .stroke(Color.white.opacity(0.06), lineWidth: 1)
+                    )
+                    .shadow(color: .black.opacity(0.45), radius: 12, y: 8)
 
                 if let badge {
-                    Badge(text: badge).padding(6)
+                    Badge(text: badge).padding(7)
                 }
 
                 if let progress {
-                    ProgressBar(progress: progress)
-                        .padding(.horizontal, 6)
-                        .padding(.bottom, 6)
+                    ProgressBar(progress: progress, height: 4)
+                        .padding(.horizontal, 8)
+                        .padding(.bottom, 8)
                         .frame(maxHeight: .infinity, alignment: .bottom)
                 }
             }
+            .frame(width: width, height: width * 1.5)
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(1)
-                if let subtitle {
-                    Text(subtitle)
-                        .font(.caption)
-                        .foregroundStyle(Theme.textSecondary)
+            if showsText {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Theme.textPrimary)
                         .lineLimit(1)
+                    if let subtitle {
+                        Text(subtitle)
+                            .font(.caption2)
+                            .foregroundStyle(Theme.textSecondary)
+                            .lineLimit(1)
+                    }
                 }
+                .frame(width: width, alignment: .leading)
             }
-            .frame(width: width, alignment: .leading)
         }
         .frame(width: width, alignment: .leading)
         .contentShape(Rectangle())
@@ -54,44 +63,92 @@ struct LandscapeCard: View {
     var progress: Double? = nil
     var symbol: String = "play.rectangle"
     var imageURL: URL? = nil
-    var width: CGFloat = 236
+    var fallbackURL: URL? = nil
+    var width: CGFloat = 248
+    var showsText = true
+
+    private var isLetterboxed: Bool { imageURL == nil && fallbackURL != nil }
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
-            AsyncPoster(url: imageURL, symbol: symbol)
-                .frame(width: width, height: width * 9 / 16)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.radiusMedium, style: .continuous))
+            AsyncPoster(
+                url: imageURL ?? fallbackURL,
+                symbol: symbol,
+                blurredFill: isLetterboxed,
+                width: width * 2
+            )
+            .frame(width: width, height: width * 9 / 16)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.radiusMedium, style: .continuous))
 
             LinearGradient(
-                colors: [.clear, .black.opacity(0.82)],
-                startPoint: .center,
+                colors: [.clear, .black.opacity(0.15), .black.opacity(0.86)],
+                startPoint: .top,
                 endPoint: .bottom
             )
             .clipShape(RoundedRectangle(cornerRadius: Theme.radiusMedium, style: .continuous))
 
-            VStack(alignment: .leading, spacing: 6) {
-                Spacer(minLength: 0)
-                Text(title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(1)
-                if let subtitle {
-                    Text(subtitle)
-                        .font(.caption)
-                        .foregroundStyle(Theme.textSecondary)
+            if showsText {
+                VStack(alignment: .leading, spacing: 5) {
+                    Spacer(minLength: 0)
+                    Text(title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.textPrimary)
                         .lineLimit(1)
+                    if let subtitle {
+                        Text(subtitle)
+                            .font(.caption)
+                            .foregroundStyle(Theme.textSecondary)
+                            .lineLimit(1)
+                    }
+                    if let progress {
+                        ProgressBar(progress: progress, height: 3)
+                            .padding(.top, 2)
+                    }
                 }
-                if let progress {
-                    ProgressBar(progress: progress, height: 3)
-                        .padding(.top, 2)
-                }
+                .padding(12)
+                .frame(width: width, height: width * 9 / 16, alignment: .bottomLeading)
             }
-            .padding(10)
-            .frame(width: width, height: width * 9 / 16, alignment: .bottomLeading)
         }
         .frame(width: width, height: width * 9 / 16)
+        .overlay(
+            RoundedRectangle(cornerRadius: Theme.radiusMedium, style: .continuous)
+                .stroke(Color.white.opacity(0.06), lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.4), radius: 14, y: 8)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+    }
+}
+
+struct TopTenCard: View {
+    let rank: Int
+    let title: String
+    var posterURL: URL? = nil
+    var width: CGFloat = 150
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: -18) {
+            Text("\(rank)")
+                .font(.system(size: 92, weight: .heavy))
+                .foregroundStyle(
+                    LinearGradient(colors: [.white, .white.opacity(0.5)], startPoint: .top, endPoint: .bottom)
+                )
+                .shadow(color: .black.opacity(0.85), radius: 2)
+                .frame(width: 62, height: 108, alignment: .bottomTrailing)
+
+            AsyncPoster(url: posterURL, width: width * 3)
+                .aspectRatio(2 / 3, contentMode: .fit)
+                .frame(width: width, height: width * 1.5)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.radiusMedium, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: Theme.radiusMedium, style: .continuous)
+                        .stroke(Color.white.opacity(0.08), lineWidth: 1)
+                )
+                .shadow(color: .black.opacity(0.5), radius: 14, y: 8)
+        }
+        .frame(height: width * 1.5, alignment: .bottomLeading)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Número \(rank), \(title)")
     }
 }
 
@@ -105,25 +162,36 @@ struct EpisodeCard: View {
     var progress: Double? = nil
     var symbol: String = "play.rectangle"
     var imageURL: URL? = nil
+    var fallbackURL: URL? = nil
 
     var body: some View {
-        let layout = dynamicType.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+        let layout = dynamicType.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(alignment: .top, spacing: 14))
         layout {
-            AsyncPoster(url: imageURL, symbol: symbol)
-                .frame(width: 132, height: 74)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(alignment: .bottom) {
-                    if let progress {
-                        ProgressBar(progress: progress)
-                            .padding(.horizontal, 6)
-                            .padding(.bottom, 5)
-                    }
+            ZStack(alignment: .bottomLeading) {
+                AsyncPoster(url: imageURL ?? fallbackURL, symbol: symbol, blurredFill: imageURL == nil, width: 700)
+                    .frame(width: 148, height: 84)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                Image(systemName: "play.fill")
+                    .font(.caption2)
+                    .foregroundStyle(.white)
+                    .padding(6)
+                    .background(.ultraThinMaterial, in: Circle())
+                    .padding(6)
+                if let progress {
+                    ProgressBar(progress: progress, height: 3)
+                        .padding(.horizontal, 8)
+                        .padding(.bottom, 6)
                 }
+            }
+            .frame(width: 148, height: 84)
 
             VStack(alignment: .leading, spacing: 4) {
                 Text("T\(season) E\(episode)")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(Theme.textSecondary)
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(Theme.textTertiary)
+                    .tracking(0.6)
                 Text(title)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Theme.textPrimary)
@@ -144,6 +212,7 @@ struct EpisodeCard: View {
 
             Spacer(minLength: 0)
         }
+        .padding(.vertical, 4)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
@@ -162,24 +231,10 @@ struct CastCircle: View {
         VStack(spacing: 8) {
             ZStack {
                 Circle().fill(Theme.elevated)
-                if let imageURL {
-                    AsyncImage(url: imageURL) { phase in
-                        if case .success(let image) = phase {
-                            image.resizable().scaledToFill()
-                        } else {
-                            Text(initials)
-                                .font(.headline)
-                                .foregroundStyle(Theme.textSecondary)
-                        }
-                    }
+                AsyncPoster(url: imageURL, symbol: "person.fill", width: 200)
                     .clipShape(Circle())
-                } else {
-                    Text(initials)
-                        .font(.headline)
-                        .foregroundStyle(Theme.textSecondary)
-                }
             }
-            .frame(width: 64, height: 64)
+            .frame(width: 68, height: 68)
             .overlay(Circle().stroke(Theme.separator, lineWidth: 1))
 
             VStack(spacing: 1) {
@@ -200,38 +255,84 @@ struct CastCircle: View {
     }
 }
 
+/// A genre tile backed by a real title from that genre, so the search screen
+/// shows film cards instead of empty gradients.
 struct GenreTile: View {
     @Environment(\.dynamicTypeSize) private var dynamicType
     let name: String
-    var symbol: String = "sparkles"
-    var tint: Color = Theme.accent
+    var symbol: String = "film"
+    var tint: Color = Theme.surface
+    var imageURL: URL? = nil
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
+            AsyncPoster(url: imageURL, symbol: symbol, width: 900)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
             LinearGradient(
-                colors: [tint.opacity(0.55), tint.opacity(0.14)],
-                startPoint: .topTrailing,
-                endPoint: .bottomLeading
+                colors: [.black.opacity(0.05), .black.opacity(0.35), .black.opacity(0.9)],
+                startPoint: .top,
+                endPoint: .bottom
             )
-            .background(Theme.surface)
 
-            Image(systemName: symbol)
-                .font(.system(size: 44, weight: .semibold))
-                .foregroundStyle(Color.white.opacity(0.16))
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                .padding(10)
+            if imageURL == nil {
+                LinearGradient(colors: [tint.opacity(0.9), .black], startPoint: .topLeading, endPoint: .bottomTrailing)
+            }
 
-            Text(name)
-                .font(.headline.weight(.semibold))
-                .foregroundStyle(Theme.textPrimary)
-                .padding(12)
+            HStack(spacing: 6) {
+                Image(systemName: symbol).font(.caption.weight(.semibold))
+                Text(name)
+                    .font(.headline.weight(.bold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            .foregroundStyle(.white)
+            .padding(12)
         }
-        .frame(minHeight: dynamicType.isAccessibilitySize ? 180 : 100)
+        .frame(height: dynamicType.isAccessibilitySize ? 190 : 112)
         .clipShape(RoundedRectangle(cornerRadius: Theme.radiusMedium, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: Theme.radiusMedium, style: .continuous)
-                .stroke(Theme.separator, lineWidth: 1)
+                .stroke(Color.white.opacity(0.08), lineWidth: 1)
         )
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+}
+
+struct UniverseCard: View {
+    let name: String
+    let count: Int
+    var imageURL: URL?
+    var width: CGFloat = 300
+
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            AsyncPoster(url: imageURL, symbol: "globe.europe.africa", width: width * 2)
+                .frame(width: width, height: width * 0.56)
+            LinearGradient(
+                colors: [.clear, .black.opacity(0.25), .black.opacity(0.9)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            VStack(alignment: .leading, spacing: 4) {
+                Text(name)
+                    .font(.title3.weight(.bold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                Text("\(count) títulos")
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.7))
+            }
+            .padding(14)
+        }
+        .frame(width: width, height: width * 0.56)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.radiusLarge, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: Theme.radiusLarge, style: .continuous)
+                .stroke(Color.white.opacity(0.08), lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.45), radius: 16, y: 10)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }

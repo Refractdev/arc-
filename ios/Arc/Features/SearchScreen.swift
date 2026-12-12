@@ -7,35 +7,101 @@ struct SearchScreen: View {
     @State private var scope = "all"
     @State private var results: [MetaPreview] = []
     @State private var searching = false
-    private let genres = ["Action", "Adventure", "Comedy", "Drama", "Animation", "Documentary", "Fantasy", "Science Fiction", "Thriller", "Romance"]
-    private let names = ["Ação", "Aventura", "Comédia", "Drama", "Animação", "Documentário", "Fantasia", "Ficção científica", "Suspense", "Romance"]
+
+    private var showcase: [GenreShowcase] { GenreShowcase.build(from: addons.rails) }
+    private var recent: [SearchMemory] { SearchMemory.build(queries: app.searches, rails: addons.rails, app: app) }
+
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 24) {
+            LazyVStack(alignment: .leading, spacing: 26) {
                 if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    if !app.searches.isEmpty {
+                    if !recent.isEmpty {
                         SectionHeader(title: "Pesquisas recentes", actionTitle: "Limpar", action: app.clearSearches)
-                        ForEach(app.searches, id: \.self) { text in Button(text, systemImage: "clock") { query = text }.padding(.horizontal, 20) }
-                    }
-                    SectionHeader(title: "Géneros")
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 145), spacing: 12)], spacing: 12) {
-                        ForEach(Array(genres.enumerated()), id: \.element) { index, genre in
-                            NavigationLink {
-                                GenreScreen(genre: genre, title: names[index])
-                            } label: { GenreTile(name: names[index], tint: index.isMultiple(of: 2) ? Theme.accent : Theme.logoBlue) }.buttonStyle(.pressableCard)
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            LazyHStack(alignment: .top, spacing: 12) {
+                                ForEach(recent) { entry in
+                                    Button { query = entry.query } label: {
+                                        PosterCard(
+                                            title: entry.query,
+                                            subtitle: entry.subtitle,
+                                            posterURL: entry.posterURL,
+                                            width: 104
+                                        )
+                                    }
+                                    .buttonStyle(.pressableCard)
+                                    .contextMenu {
+                                        Button("Remover pesquisa", systemImage: "xmark.circle", role: .destructive) {
+                                            app.removeSearch(entry.query)
+                                        }
+                                    }
+                                }
+                            }
+                            .padding(.horizontal, 20)
                         }
-                    }.padding(.horizontal, 20)
+                    }
+
+                    SectionHeader(title: "Géneros")
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 155), spacing: 12)], spacing: 12) {
+                        ForEach(showcase) { genre in
+                            NavigationLink {
+                                GenreScreen(genre: genre.english, title: genre.portuguese)
+                            } label: {
+                                GenreTile(
+                                    name: genre.portuguese,
+                                    symbol: genre.symbol,
+                                    imageURL: genre.posterURL
+                                )
+                            }
+                            .buttonStyle(.pressableCard)
+                        }
+                    }
+                    .padding(.horizontal, 20)
+
                     SectionHeader(title: "Catálogos")
-                    ForEach(addons.rails) { rail in NavigationLink { CatalogScreen(rail: rail) } label: { Label(rail.title, systemImage: "rectangle.stack").frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8) }.padding(.horizontal, 20) }
-                } else if searching { ProgressView("A pesquisar…").frame(maxWidth: .infinity).padding(40) }
-                else if results.isEmpty { ContentUnavailableView.search(text: query) }
-                else { MediaGrid(items: results); Text("\(results.count) resultados").font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 20) }
+                    ForEach(addons.rails) { rail in
+                        NavigationLink { CatalogScreen(rail: rail) } label: {
+                            HStack {
+                                Text(rail.title).foregroundStyle(.primary)
+                                Spacer()
+                                Text("\(rail.items.count)")
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                                Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.tertiary)
+                            }
+                            .padding(.vertical, 10)
+                            .padding(.horizontal, 20)
+                        }
+                        Divider().padding(.leading, 20)
+                    }
+                } else if searching {
+                    ProgressView("A pesquisar…").frame(maxWidth: .infinity).padding(40)
+                } else if results.isEmpty {
+                    ContentUnavailableView.search(text: query)
+                } else {
+                    MediaGrid(items: results) { item in
+                        app.recordSearch(query)
+                        app.recordSearch(item.name)
+                    }
+                    Text("\(results.count) resultados")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 20)
+                }
             }.padding(.vertical, 20)
         }
-        .navigationTitle("Pesquisar").background(Theme.background)
+        .navigationTitle("Pesquisar")
+        .background(Theme.background)
         .searchable(text: $query, prompt: "Filmes, séries, anime")
-        .searchScopes($scope) { Text("Tudo").tag("all"); Text("Filmes").tag("movie"); Text("Séries").tag("series"); Text("Anime").tag("anime") }
-        .searchSuggestions { if !query.isEmpty { ForEach(app.searches.filter { $0.localizedCaseInsensitiveContains(query) }, id: \.self) { Text($0).searchCompletion($0) } } }
+        .searchScopes($scope) {
+            Text("Tudo").tag("all"); Text("Filmes").tag("movie"); Text("Séries").tag("series"); Text("Anime").tag("anime")
+        }
+        .searchSuggestions {
+            if !query.isEmpty {
+                ForEach(app.searches.filter { $0.localizedCaseInsensitiveContains(query) }, id: \.self) {
+                    Text($0).searchCompletion($0)
+                }
+            }
+        }
         .onSubmit(of: .search) { app.recordSearch(query) }
         .task(id: query + ":" + scope) {
             let value = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -44,10 +110,67 @@ struct SearchScreen: View {
             do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
             let found = await addons.search(value, type: scope)
             guard !Task.isCancelled else { return }
-            results = found; searching = false
+            results = found
+            searching = false
+            if !found.isEmpty { app.recordSearch(value) }
         }
     }
 }
+
+struct SearchMemory: Identifiable {
+    var id: String { query }
+    let query: String
+    let posterURL: URL?
+    let subtitle: String?
+
+    static func build(queries: [String], rails: [CatalogRail], app: AppStore) -> [SearchMemory] {
+        let all = rails.flatMap(\.items)
+        return queries.prefix(10).map { text in
+            let match = all.first { $0.name.localizedCaseInsensitiveContains(text) }
+                ?? app.history.first { $0.name.localizedCaseInsensitiveContains(text) }?.media
+            return SearchMemory(query: text, posterURL: match?.posterURL, subtitle: match?.year)
+        }
+    }
+}
+
+struct GenreShowcase: Identifiable {
+    var id: String { english }
+    let english: String
+    let portuguese: String
+    let symbol: String
+    let posterURL: URL?
+
+    static let catalogue: [(String, String, String)] = [
+        ("Action", "Ação", "flame.fill"),
+        ("Adventure", "Aventura", "map.fill"),
+        ("Animation", "Animação", "paintbrush.fill"),
+        ("Comedy", "Comédia", "face.smiling.fill"),
+        ("Crime", "Crime", "lock.fill"),
+        ("Documentary", "Documentário", "camera.fill"),
+        ("Drama", "Drama", "theatermasks.fill"),
+        ("Family", "Família", "figure.2.and.child.holdinghands"),
+        ("Fantasy", "Fantasia", "crown.fill"),
+        ("Horror", "Terror", "moon.stars.fill"),
+        ("Mystery", "Mistério", "magnifyingglass"),
+        ("Romance", "Romance", "heart.fill"),
+        ("Science Fiction", "Ficção científica", "atom"),
+        ("Thriller", "Suspense", "bolt.fill"),
+        ("War", "Guerra", "shield.lefthalf.filled"),
+        ("Western", "Faroeste", "sun.dust.fill")
+    ]
+
+    static func build(from rails: [CatalogRail]) -> [GenreShowcase] {
+        let all = rails.flatMap(\.items)
+        return catalogue.map { english, portuguese, symbol in
+            let match = all.first { item in
+                (item.genres ?? []).contains { $0.localizedCaseInsensitiveCompare(english) == .orderedSame }
+                    && item.posterURL != nil
+            }
+            return GenreShowcase(english: english, portuguese: portuguese, symbol: symbol, posterURL: match?.posterURL)
+        }
+    }
+}
+
 struct GenreScreen: View {
     @EnvironmentObject private var addons: AddonStore
     let genre: String
@@ -56,15 +179,24 @@ struct GenreScreen: View {
     @State private var loading = true
     var body: some View {
         ScrollView {
-            if loading { ProgressView("A carregar…").padding(40) }
-            else if items.isEmpty { ContentUnavailableView("Sem títulos", systemImage: "film") }
-            else { MediaGrid(items: items).padding(.vertical, 20) }
-        }.navigationTitle(title)
+            if loading {
+                ProgressView("A carregar…").padding(40)
+            } else if items.isEmpty {
+                ContentUnavailableView("Sem títulos", systemImage: "film")
+            } else {
+                MediaGrid(items: items).padding(.vertical, 20)
+            }
+        }
+        .navigationTitle(title)
         .task {
             let rails = addons.rails.filter { $0.catalog.genres.contains(genre) }
             var found: [MetaPreview] = []
-            for rail in rails.prefix(4) { found += (try? await AddonClient(transportURL: rail.addonURL).catalog(type: rail.catalog.type, id: rail.catalog.id, extra: ["genre": genre])) ?? [] }
-            var keys = Set<String>(); items = found.filter { keys.insert($0.key).inserted }; loading = false
+            for rail in rails.prefix(4) {
+                found += (try? await AddonClient(transportURL: rail.addonURL).catalog(type: rail.catalog.type, id: rail.catalog.id, extra: ["genre": genre])) ?? []
+            }
+            var keys = Set<String>()
+            items = found.filter { keys.insert($0.key).inserted }
+            loading = false
         }
     }
 }

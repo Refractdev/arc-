@@ -21,7 +21,7 @@ struct LibraryScreen: View {
                             Spacer()
                             Picker("Ordenar", selection: $sort) { Text("Recentes").tag("recent"); Text("Nome").tag("name"); Text("Favoritos").tag("favorites") }.pickerStyle(.menu)
                         }.padding(.horizontal, 20)
-                        Button("Adicionar à lista", systemImage: "plus") { app.selection = .search }.buttonStyle(.bordered)
+                        Button("Adicionar à lista", systemImage: "plus") { app.selection = .search }.buttonStyle(.bordered).tint(.white)
                         if items.isEmpty { empty } else { MediaGrid(items: items) }
                     }.padding(.bottom, 20)
                 }
@@ -31,7 +31,7 @@ struct LibraryScreen: View {
                         Button { app.selectedTitle = item.media } label: {
                             VStack(alignment: .leading, spacing: 8) {
                                 Text(item.name).foregroundStyle(.primary)
-                                ProgressView(value: item.fraction).tint(Theme.accent)
+                                ProgressView(value: item.fraction).tint(.white)
                                 Text("\(Int(item.position / 60)) de \(Int(item.duration / 60)) min").font(.caption).foregroundStyle(.secondary)
                             }.padding(.vertical, 4)
                         }.swipeActions { Button("Remover", role: .destructive) { app.removeProgress(item) } }

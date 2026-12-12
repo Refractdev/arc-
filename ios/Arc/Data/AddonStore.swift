@@ -25,6 +25,7 @@ final class AddonStore: ObservableObject {
     @Published var unavailableURLs: [String] = []
     private var context: ModelContext?
     private var didLoad = false
+    private var streamCache: [String: (date: Date, items: [StreamSource])] = [:]
     func configure(_ context: ModelContext) { self.context = context }
     func loadIfNeeded() async { if !didLoad { await load() } }
     func load() async {
@@ -113,25 +114,48 @@ final class AddonStore: ObservableObject {
         addons.filter { $0.enabled && $0.manifest.resources.contains { $0.name == resource } }
     }
     func detail(_ item: MetaPreview) async -> MetaPreview {
-        for addon in addons(withResource: "meta") {
-            if let meta = try? await addon.client.meta(type: item.type, id: item.id) { return meta }
+        await withTaskGroup(of: MetaPreview?.self) { group in
+            for addon in addons(withResource: "meta") {
+                group.addTask {
+                    await Deadline.race(seconds: 5) {
+                        try? await addon.client.meta(type: item.type, id: item.id)
+                    }
+                }
+            }
+            for await meta in group {
+                if let meta { group.cancelAll(); return meta }
+            }
+            return item
         }
-        return item
     }
+    func prewarm(_ item: MetaPreview, videoID: String) {
+        let key = item.type + ":" + videoID
+        guard streamCache[key] == nil else { return }
+        Task { _ = await streams(item, videoID: videoID) }
+    }
+
     func streams(_ item: MetaPreview, videoID: String) async -> [StreamSource] {
+        let key = item.type + ":" + videoID
+        if let cached = streamCache[key], Date().timeIntervalSince(cached.date) < 900 {
+            return cached.items
+        }
         let providers = addons(withResource: "stream")
-        return await withTaskGroup(of: [StreamSource].self) { group in
+        let result = await withTaskGroup(of: [StreamSource].self) { group in
             for addon in providers {
                 group.addTask {
-                    let sources = (try? await addon.client.streams(type: item.type, id: videoID)) ?? []
+                    let sources = await Deadline.race(seconds: 5) {
+                        try? await addon.client.streams(type: item.type, id: videoID)
+                    } ?? []
                     return sources.map { var s = $0; s.addonName = addon.manifest.name; return s }
                 }
             }
-            var result: [StreamSource] = []
-            for await sources in group { result += sources }
+            var collected: [StreamSource] = []
+            for await sources in group { collected += sources }
             var seen = Set<String>()
-            return result.filter { seen.insert($0.id).inserted }.sorted { ($0.playableURL != nil ? 0 : 1) < ($1.playableURL != nil ? 0 : 1) }
+            return collected.filter { seen.insert($0.id).inserted }.sorted { $0.playbackKind > $1.playbackKind }
         }
+        if !result.isEmpty { streamCache[key] = (Date(), result) }
+        return result
     }
     func search(_ query: String, type: String = "all") async -> [MetaPreview] {
         let providers = addons.filter(\.enabled)
@@ -145,6 +169,23 @@ final class AddonStore: ObservableObject {
             for await items in group { result += items }
             var keys = Set<String>()
             return result.filter { keys.insert($0.key).inserted }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        }
+    }
+}
+
+enum Deadline {
+    /// Returns the first value produced within `seconds`, or nil. Keeps a slow
+    /// provider from blocking a catalogue or a stream list.
+    static func race<T: Sendable>(seconds: Double, _ operation: @escaping @Sendable () async -> T?) async -> T? {
+        await withTaskGroup(of: T?.self) { group in
+            group.addTask { await operation() }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(seconds))
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
         }
     }
 }

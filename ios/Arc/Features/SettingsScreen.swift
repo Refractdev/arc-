@@ -36,6 +36,21 @@ struct SettingsScreen: View {
                     .foregroundStyle(app.preferences.subtitleColor == "yellow" ? .yellow : .white)
                     .padding().frame(maxWidth: .infinity).background(.black, in: RoundedRectangle(cornerRadius: 12))
             }
+            Section("Serviços") {
+                NavigationLink {
+                    ExploreScreen()
+                } label: {
+                    Label("Explorar catálogos", systemImage: "square.grid.2x2")
+                }
+                NavigationLink {
+                    UniversesScreen()
+                } label: {
+                    Label("Universos", systemImage: "globe.europe.africa")
+                }
+                Text("Os serviços e catálogos vivem aqui, para a Home ficar limpa.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
             Section("Addons instalados") {
                 ForEach(addons.addons) { addon in
                     Toggle(isOn: Binding(get: { addon.enabled }, set: { addons.setEnabled(addon.id, enabled: $0) })) {

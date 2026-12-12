@@ -43,6 +43,8 @@ final class CinemaSession: NSObject, ObservableObject {
     @Published var intermission = false
     @Published var offset = 0.0
     @Published var archives: [RoomArchive] = []
+    @Published var countdown = 0
+    @Published var started = false
     var onPlayback: ((RoomPlayback) -> Void)?
     private var advertiser: MCNearbyServiceAdvertiser?
     private var browser: MCNearbyServiceBrowser?
@@ -81,6 +83,26 @@ final class CinemaSession: NSObject, ObservableObject {
         timeout = Task { try? await Task.sleep(for: .seconds(25)); guard !Task.isCancelled, !connected else { return }; connecting = false; browser?.stopBrowsingForPeers(); error = "Sala não encontrada. Confirma o código, a rede local e a permissão de Rede local nos dois iPhones." }
     }
     func select(_ media: MetaPreview) { guard isHost else { return }; self.media = media; send(RoomPacket(kind: "title", media: media)) }
+    /// The host is the only one who can start. Everyone sees a 3-2-1 countdown,
+    /// then each device opens its own stream at the same moment.
+    func beginSession() {
+        guard isHost, media != nil else { return }
+        send(RoomPacket(kind: "countdown"))
+        runCountdown()
+    }
+    private func runCountdown() {
+        countdown = 3
+        Task {
+            for value in stride(from: 3, through: 1, by: -1) {
+                countdown = value
+                try? await Task.sleep(for: .seconds(1))
+            }
+            countdown = 0
+            started = true
+            if isHost { send(RoomPacket(kind: "start")) }
+        }
+    }
+    func resetStart() { started = false; countdown = 0 }
     func setReady(_ value: Bool) { ready = value; send(RoomPacket(kind: "ready", ready: value)) }
     func react(_ text: String) { guard ["😂", "❤️", "👏", "😮", "😢", "🔥"].contains(text) else { return }; message(text, kind: "reaction") }
     func message(_ text: String, kind: String = "whisper") {
@@ -105,6 +127,7 @@ final class CinemaSession: NSObject, ObservableObject {
         timeout?.cancel(); advertiser?.stopAdvertisingPeer(); browser?.stopBrowsingForPeers(); session?.disconnect()
         advertiser = nil; browser = nil; session = nil; peer = nil; code = ""; connected = false; connecting = false; isHost = false
         ready = false; peerReady = false; moments = []; media = nil; error = nil; intermission = false; invited = []; lastPlayback = nil; onPlayback = nil
+        countdown = 0; started = false
     }
     private func capMoments() { if moments.count > 500 { moments.removeFirst(moments.count - 500) } }
     private func send(_ packet: RoomPacket) {
@@ -118,6 +141,8 @@ final class CinemaSession: NSObject, ObservableObject {
         case "title": if !isHost { media = packet.media }
         case "ready": peerReady = packet.ready ?? false
         case "intermission": if !isHost { intermission = packet.ready ?? false }
+        case "countdown": if !isHost { runCountdown() }
+        case "start": if !isHost { countdown = 0; started = true }
         case "playback":
             guard !isHost, let state = packet.playback, state.position.isFinite, state.position >= 0, state.sentAt.isFinite, (0.25...2).contains(state.rate) else { return }
             lastPlayback = state; onPlayback?(state)

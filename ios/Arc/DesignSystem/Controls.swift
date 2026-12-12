@@ -45,7 +45,7 @@ struct Chip: View {
         Button(title, action: action)
             .buttonStyle(.bordered)
             .buttonBorderShape(.capsule)
-            .tint(isSelected ? Theme.accent : .gray)
+            .tint(isSelected ? .white : .gray)
             .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }

@@ -12,7 +12,7 @@ struct KitCatalogScreen: View {
     private let genres = [
         ("Ação", "flame.fill"),
         ("Drama", "theatermasks.fill"),
-        ("Ficção", "sparkles"),
+        ("Ficção", "atom"),
         ("Terror", "moon.stars.fill"),
     ]
 
@@ -164,7 +164,7 @@ struct KitCatalogScreen: View {
 
             Rail(title: "Serviços") {
                 ServiceTile(name: "Netflix", symbol: "play.tv")
-                ServiceTile(name: "Max", symbol: "sparkles")
+                ServiceTile(name: "Max", symbol: "play.tv")
                 ServiceTile(name: "Prime", symbol: "shippingbox")
                 ServiceTile(name: "Disney+", symbol: "castle")
                 ServiceTile(name: "Apple TV", symbol: "appletv")
@@ -263,7 +263,7 @@ struct KitCatalogScreen: View {
                     showToast("Explorar")
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(Theme.accent)
+                .tint(.white)
             }
             .padding(.vertical, 8)
         }

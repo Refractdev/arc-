@@ -3,51 +3,133 @@ import SwiftUI
 struct HomeScreen: View {
     @EnvironmentObject private var addons: AddonStore
     @EnvironmentObject private var app: AppStore
-    private var featured: [MetaPreview] { Array(addons.rails.first(where: { !$0.items.isEmpty })?.items.prefix(5) ?? []) }
+
+    private var feed: HomeFeed { HomeFeed(rails: addons.rails, app: app) }
+
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 28) {
-                if addons.isLoading && addons.rails.isEmpty { LoadingCatalog() }
-                if !featured.isEmpty { HeroPager(items: featured) }
+            LazyVStack(alignment: .leading, spacing: 30) {
+                if addons.isLoading && addons.rails.isEmpty {
+                    LoadingCatalog()
+                }
+
+                if !feed.hero.isEmpty {
+                    HeroPager(items: feed.hero)
+                }
+
                 ContinueRail()
-                HStack {
-                    NavigationLink { ExploreScreen() } label: { Label("Explorar", systemImage: "square.grid.2x2") }
-                    Spacer()
-                    NavigationLink { UniversesScreen() } label: { Label("Universos", systemImage: "sparkles") }
-                }.buttonStyle(.bordered).padding(.horizontal, 20)
-                if !addons.addons.isEmpty {
-                    Rail(title: "Serviços") {
-                        ForEach(addons.addons.filter(\.enabled)) { addon in
-                            NavigationLink { ExploreScreen(addonID: addon.id) } label: {
-                                VStack(spacing: 8) {
-                                    AsyncPoster(url: addon.manifest.logo.flatMap(URL.init(string:)), symbol: "puzzlepiece.extension")
-                                        .frame(width: 72, height: 72).clipShape(RoundedRectangle(cornerRadius: 16))
-                                    Text(addon.manifest.name).font(.caption).lineLimit(2).frame(width: 90)
-                                }
-                            }.buttonStyle(.pressableCard)
+
+                if !feed.topTen.isEmpty {
+                    TopTenRail(items: feed.topTen)
+                }
+
+                UniverseRail()
+
+                if let because = feed.becauseTitle, !feed.because.isEmpty {
+                    Rail(title: "Porque viste \(because)", actionTitle: "Ver tudo", action: { app.selection = .search }) {
+                        ForEach(feed.because, id: \.key) { item in
+                            MediaCard(item: item)
                         }
                     }
                 }
-                ForEach(addons.rails.prefix(8)) { CatalogRailView(rail: $0) }
+
+                ForEach(feed.rails) { CatalogRailView(rail: $0) }
+
                 if addons.rails.isEmpty && !addons.isLoading {
                     ContentUnavailableView {
                         Label("Sem catálogos disponíveis", systemImage: "wifi.exclamationmark")
-                    } description: { Text("Verifica a ligação ou adiciona um addon nas Definições.") } actions: {
+                    } description: {
+                        Text("Verifica a ligação ou adiciona um addon nas Definições.")
+                    } actions: {
                         Button("Tentar novamente") { Task { await addons.load() } }
                         NavigationLink("Definições") { SettingsScreen() }
                     }
                 }
-                if let error = addons.lastError { Text(error).font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 20) }
-            }.padding(.vertical, 16)
+
+                if let error = addons.lastError {
+                    Text(error).font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 20)
+                }
+            }
+            .padding(.vertical, 8)
         }
-        .background(Theme.background).navigationTitle("Início")
+        .background(Theme.background)
+        .navigationTitle("")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) { ArcMark(size: 36).accessibilityLabel("arc") }.sharedBackgroundVisibility(.hidden)
-            ToolbarItem(placement: .topBarTrailing) { NavigationLink { SettingsScreen() } label: { Label("Definições", systemImage: "gearshape") } }
+            ToolbarItem(placement: .topBarLeading) {
+                ArcMark(size: 34).accessibilityLabel("arc")
+            }
+            .sharedBackgroundVisibility(.hidden)
+            ToolbarItem(placement: .topBarTrailing) {
+                HStack(spacing: 4) {
+                    NavigationLink { ExploreScreen() } label: { Label("Explorar", systemImage: "square.grid.2x2") }
+                        .labelStyle(.iconOnly)
+                    NavigationLink { SettingsScreen() } label: { Label("Definições", systemImage: "gearshape") }
+                        .labelStyle(.iconOnly)
+                }
+            }
         }
         .refreshable { await addons.load() }
     }
 }
+
+/// Curation for the home screen: one hero set, one top ten, a personal rail and
+/// a short, deduplicated list of catalogue rails.
+struct HomeFeed {
+    var hero: [MetaPreview] = []
+    var topTen: [MetaPreview] = []
+    var rails: [CatalogRail] = []
+    var becauseTitle: String?
+    var because: [MetaPreview] = []
+
+    init(rails source: [CatalogRail], app: AppStore) {
+        var seen = Set<String>()
+        let all = source.flatMap(\.items).filter { seen.insert($0.key).inserted }
+
+        let rich = all.filter { $0.backdropURL != nil }
+        let ranked = (rich.isEmpty ? all : rich).sorted { lhs, rhs in
+            let l = (lhs.logo != nil ? 2 : 0) + (lhs.imdbRating.flatMap(Double.init).map { Int($0) } ?? 0)
+            let r = (rhs.logo != nil ? 2 : 0) + (rhs.imdbRating.flatMap(Double.init).map { Int($0) } ?? 0)
+            return l > r
+        }
+        var heroKeys = Set<String>()
+        var heroes: [MetaPreview] = []
+        for item in ranked where heroKeys.insert(item.key).inserted {
+            heroes.append(item)
+            if heroes.count == 5 { break }
+        }
+        hero = heroes
+
+        topTen = all
+            .sorted { ($0.imdbRating.flatMap(Double.init) ?? 0) > ($1.imdbRating.flatMap(Double.init) ?? 0) }
+            .prefix(10)
+            .map { $0 }
+
+        var used = Set(all.prefix(6).map(\.key))
+        rails = source
+            .filter { $0.items.count >= 5 }
+            .map { rail in
+                var copy = rail
+                copy.items = rail.items.filter { used.insert($0.key).inserted }
+                return copy
+            }
+            .filter { $0.items.count >= 4 }
+            .prefix(6)
+            .map { $0 }
+
+        let last = app.progress.first ?? app.history.map {
+            ProgressEntry(key: $0.key, mediaId: $0.mediaId, type: $0.type, name: $0.name, position: 0, duration: 0)
+        }.first
+        if let last {
+            let genres = Set(app.progress.first(where: { $0.key == last.key })?.genres ?? [])
+            let pool = genres.isEmpty ? all : all.filter { !Set($0.genres ?? []).isDisjoint(with: genres) }
+            var keys = Set<String>()
+            because = pool.filter { $0.key != last.mediaId && keys.insert($0.key).inserted && !used.contains($0.key) }.prefix(12).map { $0 }
+            becauseTitle = because.isEmpty ? nil : last.name
+        }
+    }
+}
+
 struct ContinueRail: View {
     @EnvironmentObject private var app: AppStore
     var body: some View {
@@ -56,37 +138,117 @@ struct ContinueRail: View {
             Rail(title: "Continuar a ver", actionTitle: "Ver tudo", action: { app.selection = .library }) {
                 ForEach(entries.prefix(12)) { entry in
                     Button { app.selectedTitle = entry.media } label: {
-                        LandscapeCard(title: entry.name, subtitle: "\(Int(max(0, entry.duration - entry.position) / 60)) min restantes", progress: entry.fraction, imageURL: (entry.background ?? entry.poster).flatMap(URL.init(string:)))
-                    }.buttonStyle(.pressableCard)
+                        LandscapeCard(
+                            title: entry.name,
+                            subtitle: entry.episodeTitle ?? "\(Int(max(0, entry.duration - entry.position) / 60)) min restantes",
+                            progress: entry.fraction,
+                            imageURL: entry.background.flatMap(URL.init(string:)),
+                            fallbackURL: entry.poster.flatMap(URL.init(string:))
+                        )
+                    }
+                    .buttonStyle(.pressableCard)
                 }
             }
         }
     }
 }
+
+struct TopTenRail: View {
+    let items: [MetaPreview]
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionHeader(title: "Top 10 hoje")
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .bottom, spacing: 10) {
+                    ForEach(Array(items.enumerated()), id: \.element.key) { index, item in
+                        Button { app.presentTitle(item, source: UUID()) } label: {
+                            TopTenCard(rank: index + 1, title: item.name, posterURL: item.posterURL, width: 138)
+                        }
+                        .buttonStyle(.pressableCard)
+                    }
+                }
+                .scrollTargetLayout()
+            }
+            .contentMargins(.horizontal, 20, for: .scrollContent)
+            .scrollTargetBehavior(.viewAligned)
+        }
+    }
+    @EnvironmentObject private var app: AppStore
+}
+
+struct UniverseRail: View {
+    var body: some View {
+        if !Universe.all.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                NavigationLink { UniversesScreen() } label: {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("Universos")
+                            .font(.title3.weight(.bold))
+                            .tracking(-0.3)
+                        Spacer()
+                        Text("Ver tudo").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.tertiary)
+                    }
+                    .foregroundStyle(.primary)
+                }
+                .padding(.horizontal, 20)
+                .accessibilityLabel("Universos")
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(spacing: 12) {
+                        ForEach(Universe.all) { universe in
+                            NavigationLink {
+                                UniverseDetail(universe: universe)
+                            } label: {
+                                UniverseCard(
+                                    name: universe.name,
+                                    count: universe.items.count,
+                                    imageURL: URL(string: universe.backdrop)
+                                )
+                            }
+                            .buttonStyle(.pressableCard)
+                        }
+                    }
+                }
+                .contentMargins(.horizontal, 20, for: .scrollContent)
+            }
+        }
+    }
+}
+
 struct ExploreScreen: View {
     @EnvironmentObject private var addons: AddonStore
     var addonID: String? = nil
     @State private var type = "all"
-    private var rails: [CatalogRail] { addons.rails.filter { (addonID == nil || $0.addonURL.absoluteString == addonID) && (type == "all" || $0.catalog.type == type) } }
+    private var rails: [CatalogRail] {
+        addons.rails.filter { (addonID == nil || $0.addonURL.absoluteString == addonID) && (type == "all" || $0.catalog.type == type) }
+    }
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 28) {
                 MediaTypePicker(selection: $type).padding(.horizontal, 20)
-                if let first = rails.first { HeroPager(items: Array(first.items.prefix(3))) }
+                if let first = rails.first { HeroPager(items: Array(first.items.prefix(4))) }
                 ForEach(rails) { CatalogRailView(rail: $0) }
-                if rails.isEmpty { ContentUnavailableView("Sem títulos", systemImage: "film", description: Text("Este serviço não oferece catálogos para o filtro escolhido.")) }
+                if rails.isEmpty {
+                    ContentUnavailableView("Sem títulos", systemImage: "film", description: Text("Este serviço não oferece catálogos para o filtro escolhido."))
+                }
             }.padding(.vertical, 16)
-        }.navigationTitle("Explorar").background(Theme.background)
+        }
+        .navigationTitle("Explorar")
+        .background(Theme.background)
     }
 }
+
 struct MediaTypePicker: View {
     @Binding var selection: String
     var body: some View {
         Picker("Tipo", selection: $selection) {
             Text("Tudo").tag("all"); Text("Filmes").tag("movie"); Text("Séries").tag("series"); Text("Anime").tag("anime")
-        }.pickerStyle(.segmented)
+        }
+        .pickerStyle(.segmented)
     }
 }
+
 struct CatalogScreen: View {
     let rail: CatalogRail
     @State private var items: [MetaPreview] = []
@@ -98,18 +260,33 @@ struct CatalogScreen: View {
         ScrollView {
             LazyVStack(spacing: 20) {
                 if !rail.catalog.genres.isEmpty {
-                    Picker("Género", selection: $genre) { Text("Todos").tag(""); ForEach(rail.catalog.genres, id: \.self) { Text($0).tag($0) } }.pickerStyle(.menu)
+                    Picker("Género", selection: $genre) {
+                        Text("Todos").tag("")
+                        ForEach(rail.catalog.genres, id: \.self) { Text($0).tag($0) }
+                    }
+                    .pickerStyle(.menu)
+                    .tint(.white)
                 }
                 MediaGrid(items: items)
                 if loading { ProgressView() }
-                if let error { Text(error).foregroundStyle(.secondary); Button("Tentar novamente") { Task { await load(reset: items.isEmpty) } } }
-                if !loading && hasMore { Button("Carregar mais") { Task { await load(reset: false) } }.buttonStyle(.bordered) }
+                if let error {
+                    Text(error).foregroundStyle(.secondary)
+                    Button("Tentar novamente") { Task { await load(reset: items.isEmpty) } }
+                }
+                if !loading && hasMore {
+                    Button("Carregar mais") { Task { await load(reset: false) } }
+                        .buttonStyle(.bordered)
+                        .tint(.white)
+                }
             }.padding(.vertical, 16)
-        }.navigationTitle(rail.catalog.displayName).navigationBarTitleDisplayMode(.inline)
+        }
+        .navigationTitle(rail.catalog.displayName)
+        .navigationBarTitleDisplayMode(.inline)
         .task(id: genre) { await load(reset: true) }
     }
     private func load(reset: Bool) async {
-        guard !loading else { return }; loading = true; error = nil
+        guard !loading else { return }
+        loading = true; error = nil
         defer { loading = false }
         do {
             var extra: [String: String] = [:]
@@ -117,9 +294,12 @@ struct CatalogScreen: View {
             if !genre.isEmpty { extra["genre"] = genre }
             let result = try await AddonClient(transportURL: rail.addonURL).catalog(type: rail.catalog.type, id: rail.catalog.id, extra: extra)
             if Task.isCancelled { return }
-            var seen = Set(reset ? [] : items.map(\.key)); let fresh = result.filter { seen.insert($0.key).inserted }
+            var seen = Set(reset ? [] : items.map(\.key))
+            let fresh = result.filter { seen.insert($0.key).inserted }
             if reset { items = fresh } else { items += fresh }
             hasMore = !fresh.isEmpty && !result.isEmpty
-        } catch { if !Task.isCancelled { self.error = "Não foi possível carregar o catálogo." } }
+        } catch {
+            if !Task.isCancelled { self.error = "Não foi possível carregar o catálogo." }
+        }
     }
 }
