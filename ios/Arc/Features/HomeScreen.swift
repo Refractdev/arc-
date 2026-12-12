@@ -3,18 +3,22 @@ import SwiftUI
 struct HomeScreen: View {
     @EnvironmentObject private var addons: AddonStore
     @EnvironmentObject private var app: AppStore
-
-    private var feed: HomeFeed { HomeFeed(rails: addons.rails, app: app) }
+    @State private var retainedHero: [MetaPreview]?
 
     var body: some View {
+        let feed = HomeFeed(rails: addons.rails, app: app)
+        let hero = retainedHero ?? feed.hero
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 30) {
                 if addons.isLoading && addons.rails.isEmpty {
                     LoadingCatalog()
                 }
 
-                if !feed.hero.isEmpty {
-                    HeroPager(items: feed.hero)
+                if !hero.isEmpty {
+                    HeroPager(items: hero, onSave: { item in
+                        retainedHero = hero
+                        app.toggleSave(item)
+                    })
                 }
 
                 ContinueRail()
@@ -55,27 +59,19 @@ struct HomeScreen: View {
                     Text(error).font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 20)
                 }
             }
-            .padding(.vertical, 8)
+            .padding(.top, hero.isEmpty ? 8 : 0)
+            .padding(.bottom, 8)
         }
+        .ignoresSafeArea(.container, edges: hero.isEmpty ? [] : .top)
         .background(Theme.background)
         .safeAreaPadding(.bottom, 78)
+        .toolbar(.hidden, for: .navigationBar)
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                ArcMark(size: 34).accessibilityLabel("arc")
-            }
-            .sharedBackgroundVisibility(.hidden)
-            ToolbarItem(placement: .topBarTrailing) {
-                HStack(spacing: 4) {
-                    NavigationLink { ExploreScreen() } label: { Label("Explorar", systemImage: "square.grid.2x2") }
-                        .labelStyle(.iconOnly)
-                    NavigationLink { SettingsScreen() } label: { Label("Definições", systemImage: "gearshape") }
-                        .labelStyle(.iconOnly)
-                }
-            }
+        .refreshable {
+            await addons.load()
+            retainedHero = nil
         }
-        .refreshable { await addons.load() }
     }
 }
 

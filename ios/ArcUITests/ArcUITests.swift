@@ -5,6 +5,7 @@ final class ArcUITests: XCTestCase {
         let app = XCUIApplication(); app.launchArguments = ["--ui-testing"]; app.launch()
         XCTAssertTrue(app.tabBars.buttons["Início"].waitForExistence(timeout: 15))
         snapshot("01-home", app)
+        app.tabBars.buttons["Lista"].tap()
         app.buttons["Definições"].firstMatch.tap()
         XCTAssertTrue(app.navigationBars["Definições"].waitForExistence(timeout: 5))
         snapshot("02-settings", app)

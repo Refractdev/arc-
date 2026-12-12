@@ -23,6 +23,8 @@ struct RootTabView: View {
         .environment(\.mediaNamespace, mediaNamespace)
         .environment(\.locale, Locale(identifier: app.preferences.interfaceLanguage))
         .tint(Theme.accent)
+        .toolbarBackground(Color.black, for: .tabBar)
+        .toolbarBackground(.visible, for: .tabBar)
         .sensoryFeedback(.selection, trigger: app.selection)
         .sheet(item: $app.selectedTitle, onDismiss: app.titleDismissed) { media in
             NavigationStack { TitleScreen(media: media) }

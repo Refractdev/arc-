@@ -56,6 +56,7 @@ struct HeroPager: View {
     @EnvironmentObject private var app: AppStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var items: [MetaPreview]
+    var onSave: ((MetaPreview) -> Void)? = nil
     @State private var position: String?
 
     var body: some View {
@@ -64,7 +65,7 @@ struct HeroPager: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(spacing: 0) {
                         ForEach(items.prefix(5), id: \.key) { item in
-                            HeroPage(item: item, size: proxy.size)
+                            HeroPage(item: item, size: proxy.size, onSave: onSave)
                                 .containerRelativeFrame(.horizontal)
                                 .id(item.key)
                                 .scrollTransition { [reduceMotion] view, phase in
@@ -103,13 +104,16 @@ private struct HeroPage: View {
     @EnvironmentObject private var app: AppStore
     let item: MetaPreview
     let size: CGSize
+    let onSave: ((MetaPreview) -> Void)?
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
-            if let backdrop = item.backdropURL {
-                AsyncPoster(url: backdrop, contentMode: .fill, width: 1800)
+            if let poster = item.posterURL, onSave != nil {
+                AsyncPoster(url: poster, blurredFill: true, width: 1400)
                     .frame(width: size.width, height: size.height)
-                    .clipped()
+            } else if let backdrop = item.backdropURL {
+                AsyncPoster(url: backdrop, contentMode: .fill, width: 1800)
+                    .frame(width: size.width, height: size.height).clipped()
             } else if let poster = item.posterURL {
                 AsyncPoster(url: poster, blurredFill: true, width: 1400)
                     .frame(width: size.width, height: size.height)
@@ -148,8 +152,14 @@ private struct HeroPage: View {
                 .foregroundStyle(.white.opacity(0.78))
                 .lineLimit(1)
 
-                AppleTVActions(item: item, play: { app.startPlayback(PlaybackRequest(media: item)) }, save: { app.toggleSave(item) })
-                    .padding(.top, 4)
+                AppleTVActions(item: item, play: {
+                    guard app.playback == nil else { return }
+                    app.startPlayback(PlaybackRequest(media: item))
+                }, save: {
+                    if let onSave { onSave(item) }
+                    else { app.toggleSave(item) }
+                }, compact: onSave != nil)
+                .padding(.top, 4)
             }
             .padding(.leading, 20)
             .padding(.trailing, 20)
@@ -168,9 +178,12 @@ struct AppleTVActions: View {
     let item: MetaPreview
     let play: () -> Void
     let save: () -> Void
+    var compact = false
     @EnvironmentObject private var app: AppStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let saved = app.isSaved(item)
         HStack(spacing: 12) {
             Button(action: play) {
                 Label("Reproduzir", systemImage: "play.fill")
@@ -178,23 +191,26 @@ struct AppleTVActions: View {
                     .foregroundStyle(.black)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
-                    .frame(maxWidth: min(250, UIScreen.main.bounds.width - 150), minHeight: 54)
-                    .padding(.horizontal, 20)
+                    .frame(maxWidth: compact ? 154 : min(250, UIScreen.main.bounds.width - 150), minHeight: compact ? 46 : 54)
+                    .padding(.horizontal, compact ? 10 : 20)
                     .background(.white, in: Capsule())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Reproduzir \(item.name)")
 
             Button(action: save) {
-                Image(systemName: app.isSaved(item) ? "checkmark" : "plus")
-                    .font(.title2.weight(.medium))
+                Image(systemName: saved ? "checkmark" : "plus")
+                    .font(compact ? .system(size: 19, weight: .semibold) : .title2.weight(.medium))
+                    .contentTransition(compact && !reduceMotion ? .symbolEffect(.replace) : .identity)
+                    .animation(compact && !reduceMotion ? .easeInOut(duration: 0.2) : nil, value: saved)
                     .foregroundStyle(.white)
-                    .frame(width: 54, height: 54)
+                    .frame(width: compact ? 46 : 54, height: compact ? 46 : 54)
                     .background(.white.opacity(0.20), in: Circle())
                     .overlay(Circle().stroke(.white.opacity(0.20), lineWidth: 1))
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(app.isSaved(item) ? "Remover da lista" : "Adicionar à lista")
+            .sensoryFeedback(.selection, trigger: saved) { _, _ in compact }
+            .accessibilityLabel(saved ? "Remover da lista" : "Adicionar à lista")
         }
         .fixedSize(horizontal: false, vertical: true)
     }
