@@ -11,6 +11,7 @@ struct TitleScreen: View {
     @State private var season = 1
     @State private var expanded = false
     @State private var trailerPlaying = false
+    @State private var trailerUnavailable = false
 
     private var item: MetaPreview { detail ?? media }
     private var seasons: [Int] { Array(Set((item.videos ?? []).compactMap(\.season))).filter { $0 > 0 }.sorted() }
@@ -20,7 +21,29 @@ struct TitleScreen: View {
     private var trailerID: String? {
         let trailers = item.trailers ?? []
         let preferred = trailers.first { ($0.type ?? "").localizedCaseInsensitiveContains("trailer") }
-        return (preferred ?? trailers.first)?.source
+        return Self.youtubeID((preferred ?? trailers.first)?.source)
+    }
+
+    private static func youtubeID(_ source: String?) -> String? {
+        guard let source, !source.isEmpty else { return nil }
+        if let components = URLComponents(string: source), let host = components.host?.lowercased() {
+            if host == "youtu.be" || host.hasSuffix(".youtu.be") {
+                return components.path.split(separator: "/").first.map(String.init).flatMap(validYouTubeID)
+            }
+            if host.contains("youtube.com") {
+                let path = components.path.split(separator: "/").map(String.init)
+                let candidate = components.queryItems?.first(where: { $0.name == "v" })?.value
+                    ?? (path.firstIndex(of: "embed").flatMap { path.indices.contains($0 + 1) ? path[$0 + 1] : nil })
+                    ?? (path.firstIndex(of: "shorts").flatMap { path.indices.contains($0 + 1) ? path[$0 + 1] : nil })
+                return validYouTubeID(candidate)
+            }
+        }
+        return validYouTubeID(source.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    private static func validYouTubeID(_ candidate: String?) -> String? {
+        guard let candidate, (6...20).contains(candidate.count), candidate.utf8.allSatisfy({ (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0) || $0 == 45 || $0 == 95 }) else { return nil }
+        return candidate
     }
     private var related: [MetaPreview] {
         var seen = Set<String>()
@@ -36,7 +59,11 @@ struct TitleScreen: View {
             LazyVStack(alignment: .leading, spacing: 24) {
                 hero
                 VStack(alignment: .leading, spacing: 16) {
-                    actions
+                    actionButton("Sala", "person.2") {
+                        app.roomTitle = item
+                        app.selection = .cinema
+                        dismiss()
+                    }
                     if let description = item.description {
                         Text(description)
                             .font(.callout)
@@ -86,13 +113,23 @@ struct TitleScreen: View {
             }.padding(.bottom, 28)
         }
         .background(Theme.background)
+        .safeAreaPadding(.bottom, 76)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("Fechar", systemImage: "xmark") { dismiss() }
+            ToolbarItem(placement: .topBarLeading) {
+                Button("Voltar", systemImage: "chevron.left") { dismiss() }
                     .labelStyle(.iconOnly)
                     .buttonStyle(.glass)
                     .buttonBorderShape(.circle)
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                ShareLink(item: item.shareURL) {
+                    Image(systemName: "square.and.arrow.up")
+                        .foregroundStyle(.white)
+                        .padding(10)
+                        .background(.ultraThinMaterial, in: Circle())
+                }
+                .accessibilityLabel("Partilhar título")
             }
         }
         .task(id: media.key) {
@@ -112,77 +149,53 @@ struct TitleScreen: View {
     }
 
     private var hero: some View {
-        HStack(alignment: .center, spacing: 18) {
-            if item.posterURL != nil {
-                AsyncPoster(url: item.posterURL, contentMode: .fit, width: 900)
-                    .frame(width: 142, height: 214)
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(.white.opacity(0.12), lineWidth: 1))
-                    .shadow(color: .black.opacity(0.35), radius: 18, y: 8)
-                    .accessibilityLabel("Poster de \(item.name)")
-            }
-            VStack(alignment: .leading, spacing: 10) {
-                AsyncLogo(url: item.logoURL, fallback: item.name, height: 44)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                HStack(spacing: 7) {
-                    if let year = item.year { Text(year) }
-                    if let rating = item.imdbRating { Text("★ \(rating)") }
-                    if let runtime = item.runtime { Text(runtime) }
-                    if !seasons.isEmpty { Text("\(seasons.count) temporada\(seasons.count == 1 ? "" : "s")") }
+        GeometryReader { proxy in
+            ZStack(alignment: .bottomLeading) {
+                if let backdrop = item.backdropURL {
+                    AsyncPoster(url: backdrop, contentMode: .fill, width: 1800)
+                        .frame(width: proxy.size.width, height: proxy.size.height)
+                        .clipped()
+                } else if let poster = item.posterURL {
+                    AsyncPoster(url: poster, blurredFill: true, width: 1400)
+                        .frame(width: proxy.size.width, height: proxy.size.height)
+                } else {
+                    LinearGradient(colors: [Theme.elevated, .black], startPoint: .top, endPoint: .bottom)
                 }
-                .font(.caption.weight(.medium))
-                .foregroundStyle(Theme.textSecondary)
-                if let genres = item.genres, !genres.isEmpty {
-                    Text(genres.prefix(3).joined(separator: " · "))
-                        .font(.caption)
-                        .foregroundStyle(Theme.textTertiary)
-                        .lineLimit(2)
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 20)
-        .padding(.top, 14)
-    }
+                LinearGradient(stops: [
+                    .init(color: .black.opacity(0.05), location: 0),
+                    .init(color: .black.opacity(0.14), location: 0.38),
+                    .init(color: .black.opacity(0.82), location: 0.76),
+                    .init(color: Theme.background, location: 1)
+                ], startPoint: .top, endPoint: .bottom)
 
-    private var actions: some View {
-        VStack(spacing: 14) {
-            Button { play() } label: {
-                Label(playLabel, systemImage: "play.fill")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(.white)
-            .foregroundStyle(.black)
-            .buttonBorderShape(.capsule)
-            .controlSize(.large)
-
-            HStack(spacing: 22) {
-                Button { app.toggleSave(item) } label: {
-                    Image(systemName: app.isSaved(item) ? "checkmark" : "plus")
-                        .font(.title3.weight(.semibold))
-                        .frame(width: 46, height: 46)
-                        .foregroundStyle(.white)
-                        .background(Theme.elevated, in: Circle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(app.isSaved(item) ? "Remover da lista" : "Adicionar à lista")
-                actionButton("Sala", "person.2") {
-                    app.roomTitle = item
-                    app.selection = .cinema
-                    dismiss()
-                }
-                ShareLink(item: item.shareURL) {
-                    VStack(spacing: 6) {
-                        Image(systemName: "square.and.arrow.up").font(.title3)
-                        Text("Partilhar").font(.caption2)
+                VStack(alignment: .leading, spacing: 12) {
+                    Spacer()
+                    AsyncLogo(url: item.logoURL, fallback: item.name, height: 58)
+                        .frame(maxWidth: proxy.size.width * 0.9, alignment: .leading)
+                    HStack(spacing: 8) {
+                        if item.isSeries { Text("Série") } else { Text("Filme") }
+                        if let year = item.year { Text(year) }
+                        if let runtime = item.runtime { Text(runtime) }
+                        if let rating = item.imdbRating { Text("★ \(rating)") }
                     }
-                    .foregroundStyle(.white)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.86))
+                    if let genres = item.genres, !genres.isEmpty {
+                        Text(genres.prefix(3).joined(separator: " · "))
+                            .font(.subheadline)
+                            .foregroundStyle(.white.opacity(0.76))
+                            .lineLimit(1)
+                    }
+                    AppleTVActions(item: item, play: play, save: { app.toggleSave(item) })
+                        .padding(.top, 4)
                 }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 28)
             }
         }
+        .frame(height: min(max(UIScreen.main.bounds.height * 0.72, 560), 760))
+        .frame(maxWidth: .infinity)
+        .clipped()
     }
 
     @ViewBuilder private func trailerSection(videoID: String) -> some View {
@@ -192,7 +205,21 @@ struct TitleScreen: View {
                 .padding(.horizontal, 20)
             ZStack {
                 if trailerPlaying {
-                    TrailerWebView(videoID: videoID)
+                    if trailerUnavailable {
+                        VStack(spacing: 10) {
+                            Image(systemName: "play.slash").font(.title2)
+                            Text("Este trailer não está disponível agora.").font(.subheadline)
+                            if let url = URL(string: "https://www.youtube.com/watch?v=\(videoID)") {
+                                Link("Abrir no YouTube", destination: url).font(.subheadline.weight(.semibold))
+                            }
+                            Button("Tentar novamente") { trailerUnavailable = false }
+                                .buttonStyle(.bordered)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Theme.surface)
+                    } else {
+                        TrailerWebView(videoID: videoID) { trailerUnavailable = true }
+                    }
                 } else {
                     AsyncPoster(url: item.backdropURL ?? item.posterURL, width: 1000)
                     LinearGradient(colors: [.clear, .black.opacity(0.3)], startPoint: .top, endPoint: .bottom)
@@ -223,15 +250,6 @@ struct TitleScreen: View {
             .frame(minWidth: 56)
         }
         .buttonStyle(.plain)
-    }
-
-    private var playLabel: String {
-        guard item.isSeries else { return "Reproduzir" }
-        let resume = app.progress.first { $0.mediaId == item.id && $0.fraction < 0.95 }
-        if let season = resume?.season, let episode = resume?.episode {
-            return "Continuar T\(season) E\(episode)"
-        }
-        return "Reproduzir T\(seasons.first ?? 1) E1"
     }
 
     private var episodeList: some View {
@@ -293,28 +311,41 @@ struct TitleScreen: View {
 /// no API key is needed for an ordinary public trailer.
 struct TrailerWebView: UIViewRepresentable {
     var videoID: String
+    var onFailure: () -> Void = {}
 
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.allowsInlineMediaPlayback = true
         configuration.mediaTypesRequiringUserActionForPlayback = [.audio, .video]
 
+        let coordinator = context.coordinator
+        configuration.userContentController.add(coordinator, name: "trailerError")
         let web = WKWebView(frame: .zero, configuration: configuration)
-        web.isOpaque = true
+        web.navigationDelegate = coordinator
+        web.isOpaque = false
         web.backgroundColor = .black
+        web.scrollView.backgroundColor = .black
         web.scrollView.isScrollEnabled = false
 
-        let clean = videoID.filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
-        var components = URLComponents(string: "https://www.youtube-nocookie.com/embed/\(clean)")
-        components?.queryItems = [
-            URLQueryItem(name: "playsinline", value: "1"),
-            URLQueryItem(name: "autoplay", value: "0"),
-            URLQueryItem(name: "controls", value: "1"),
-            URLQueryItem(name: "rel", value: "0")
-        ]
-        if let url = components?.url { web.load(URLRequest(url: url)) }
+        context.coordinator.webView = web
+        let html = """
+        <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"><style>html,body,#player{margin:0;width:100%;height:100%;background:#000;overflow:hidden}</style></head><body><div id="player"></div><script src="https://www.youtube.com/iframe_api"></script><script>
+        function onYouTubeIframeAPIReady(){new YT.Player('player',{height:'100%',width:'100%',videoId:'\(videoID)',playerVars:{playsinline:1,controls:1,rel:0,origin:'https://arc.app'},events:{onError:function(e){window.webkit.messageHandlers.trailerError.postMessage(String(e.data));}}});}
+        </script></body></html>
+        """
+        web.loadHTMLString(html, baseURL: URL(string: "https://arc.app/"))
         return web
     }
 
     func updateUIView(_ uiView: WKWebView, context: Context) {}
+    func makeCoordinator() -> Coordinator { Coordinator(onFailure: onFailure) }
+
+    final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
+        let onFailure: () -> Void
+        weak var webView: WKWebView?
+        init(onFailure: @escaping () -> Void) { self.onFailure = onFailure }
+        func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) { onFailure() }
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { onFailure() }
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { onFailure() }
+    }
 }

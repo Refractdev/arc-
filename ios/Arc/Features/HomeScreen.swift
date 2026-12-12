@@ -19,8 +19,14 @@ struct HomeScreen: View {
 
                 ContinueRail()
 
-                if !feed.topMovies.isEmpty { TopTenRail(title: "Filmes mais bem avaliados", items: feed.topMovies) }
-                if !feed.topSeries.isEmpty { TopTenRail(title: "Séries mais bem avaliadas", items: feed.topSeries) }
+                if !feed.topMovies.isEmpty { TopTenRail(title: feed.topMoviesTitle, items: feed.topMovies) }
+                if !feed.topSeries.isEmpty { TopTenRail(title: feed.topSeriesTitle, items: feed.topSeries) }
+
+                if !feed.forYou.isEmpty {
+                    Rail(title: feed.forYouTitle, actionTitle: "Explorar", action: { app.selection = .search }) {
+                        ForEach(feed.forYou, id: \.key) { MediaCard(item: $0) }
+                    }
+                }
 
                 UniverseRail()
 
@@ -52,6 +58,7 @@ struct HomeScreen: View {
             .padding(.vertical, 8)
         }
         .background(Theme.background)
+        .safeAreaPadding(.bottom, 78)
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -78,35 +85,77 @@ struct HomeFeed {
     var hero: [MetaPreview] = []
     var topMovies: [MetaPreview] = []
     var topSeries: [MetaPreview] = []
+    var topMoviesTitle = "Populares no catálogo"
+    var topSeriesTitle = "Populares no catálogo"
     var rails: [CatalogRail] = []
     var becauseTitle: String?
     var because: [MetaPreview] = []
+    var forYouTitle = "Para ti"
+    var forYou: [MetaPreview] = []
 
     @MainActor
     init(rails source: [CatalogRail], app: AppStore) {
         var seen = Set<String>()
         let all = source.flatMap(\.items).filter { seen.insert($0.key).inserted }
 
-        let rich = all.filter { $0.backdropURL != nil }
-        let ranked = (rich.isEmpty ? all : rich).sorted { lhs, rhs in
-            let l = (lhs.logo != nil ? 2 : 0) + (lhs.imdbRating.flatMap(Double.init).map { Int($0) } ?? 0)
-            let r = (rhs.logo != nil ? 2 : 0) + (rhs.imdbRating.flatMap(Double.init).map { Int($0) } ?? 0)
-            return l > r
+        let popularRails = source.filter { rail in
+            let identity = (rail.catalog.id + " " + rail.title).lowercased()
+            return ["popular", "populares", "trending", "top10", "top_10"].contains { identity.contains($0) }
         }
-        var heroKeys = Set<String>()
-        var heroes: [MetaPreview] = []
-        for item in ranked where heroKeys.insert(item.key).inserted {
-            heroes.append(item)
-            if heroes.count == 5 { break }
+        if popularRails.contains(where: { let identity = ($0.catalog.id + $0.title).lowercased(); return identity.contains("top10") || identity.contains("top_10") }) {
+            topMoviesTitle = "Top 10 filmes"
+            topSeriesTitle = "Top 10 séries"
         }
-        hero = heroes
+        topMovies = Array(popularRails.filter { $0.catalog.type != "series" }.flatMap(\.items).uniqued(by: \.key).filter { !$0.isSeries }.prefix(10))
+        topSeries = Array(popularRails.filter { $0.catalog.type == "series" }.flatMap(\.items).uniqued(by: \.key).filter(\.isSeries).prefix(10))
 
-        let rated = all.filter { $0.imdbRating.flatMap(Double.init) != nil }
-            .sorted { ($0.imdbRating.flatMap(Double.init) ?? 0) > ($1.imdbRating.flatMap(Double.init) ?? 0) }
-        topMovies = Array(rated.filter { !$0.isSeries }.prefix(10))
-        topSeries = Array(rated.filter(\.isSeries).prefix(10))
+        let recent = Array(app.progress.prefix(12).map(\.media) + app.history.prefix(12).map(\.media))
+        var genreAffinity: [String: Double] = [:]
+        for saved in app.saved {
+            let weight = saved.favorite ? 6.0 : 3.0
+            for genre in saved.genres { genreAffinity[genre.lowercased(), default: 0] += weight }
+        }
+        for progress in app.progress.prefix(20) {
+            let recency = max(0.6, 1.0 - Date().timeIntervalSince(progress.updatedAt) / (60 * 60 * 24 * 45))
+            for genre in progress.genres { genreAffinity[genre.lowercased(), default: 0] += max(0.25, progress.fraction) * 2.2 * recency }
+        }
+        for item in recent { for genre in item.genres ?? [] { genreAffinity[genre.lowercased(), default: 0] += 1.2 } }
+        for query in app.searches.prefix(12) {
+            let q = query.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+            for item in all where item.name.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current).contains(q) {
+                for genre in item.genres ?? [] { genreAffinity[genre.lowercased(), default: 0] += 1.6 }
+            }
+            for genre in Set(all.flatMap { $0.genres ?? [] }) where q.contains(genre.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)) {
+                genreAffinity[genre.lowercased(), default: 0] += 4.0
+            }
+        }
+        let preferredGenre = genreAffinity.max(by: { $0.value < $1.value })?.key
+        if let preferredGenre, let display = all.flatMap({ $0.genres ?? [] }).first(where: { $0.caseInsensitiveCompare(preferredGenre) == .orderedSame }) {
+            forYouTitle = "Mais de \(display) para ti"
+        }
+        let consumed = Set(app.progress.map(\.mediaId))
+        let savedKeys = Set(app.saved.map(\.key))
+        let watchedKeys = Set(app.history.prefix(15).map(\.key))
+        let score: (MetaPreview) -> Double = { item in
+            let genres = item.genres ?? []
+            let affinity = genres.reduce(0.0) { $0 + (genreAffinity[$1.lowercased()] ?? 0) }
+            let recentlyViewed = recent.contains { $0.key == item.key } ? 0.5 : 0
+            let artwork = item.backdropURL != nil ? 0.18 : 0
+            return affinity + recentlyViewed + artwork
+        }
+        let discovery = all.filter { !consumed.contains($0.id) && !savedKeys.contains($0.key) && !watchedKeys.contains($0.key) }
+            .sorted { lhs, rhs in score(lhs) == score(rhs) ? lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending : score(lhs) > score(rhs) }
+        let rich = discovery.filter { $0.backdropURL != nil }
+        let ranked = rich.isEmpty ? discovery : rich
+        // Rotate the lead title by local search affinity and calendar day so the same
+        // highest-rated catalogue entry does not dominate every launch.
+        let day = Calendar.current.ordinality(of: .day, in: .era, for: .now) ?? 0
+        let offset = ranked.isEmpty ? 0 : day % min(ranked.count, 5)
+        hero = Array((Array(ranked.dropFirst(offset)) + Array(ranked.prefix(offset))).prefix(5))
+        let heroKeys = Set(hero.map(\.key))
+        forYou = Array(discovery.filter { !heroKeys.contains($0.key) }.prefix(16))
 
-        var used = Set(all.prefix(6).map(\.key))
+        var used = heroKeys.union(topMovies.map(\.key)).union(topSeries.map(\.key)).union(forYou.map(\.key))
         rails = source
             .filter { $0.items.count >= 5 }
             .map { rail in
@@ -125,9 +174,16 @@ struct HomeFeed {
             let genres = Set(app.progress.first(where: { $0.key == last.key })?.genres ?? [])
             let pool = genres.isEmpty ? all : all.filter { !Set($0.genres ?? []).isDisjoint(with: genres) }
             var keys = Set<String>()
-            because = pool.filter { $0.key != last.mediaId && keys.insert($0.key).inserted && !used.contains($0.key) }.prefix(12).map { $0 }
+            because = pool.filter { $0.id != last.mediaId && keys.insert($0.key).inserted && !used.contains($0.key) }.prefix(12).map { $0 }
             becauseTitle = because.isEmpty ? nil : last.name
         }
+    }
+}
+
+private extension Array {
+    func uniqued<Key: Hashable>(by keyPath: KeyPath<Element, Key>) -> [Element] {
+        var seen = Set<Key>()
+        return filter { seen.insert($0[keyPath: keyPath]).inserted }
     }
 }
 

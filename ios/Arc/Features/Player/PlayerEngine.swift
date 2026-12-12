@@ -10,7 +10,7 @@ struct TrackOption: Identifiable, Hashable {
 }
 
 @MainActor
-final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureInPictureControllerDelegate, VLCMediaPlayerDelegate {
+final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureInPictureControllerDelegate, @preconcurrency AVPictureInPictureSampleBufferPlaybackDelegate, VLCMediaPlayerDelegate {
     enum Backend { case native, vlc }
 
     let player = AVPlayer()
@@ -63,6 +63,10 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     private var resolvingSources = false
     private var preferences: Preferences?
     private var startedAt = Date()
+    private var vlcPiPTask: Task<Void, Never>?
+    private weak var vlcSurface: VLCVideoSurface?
+    private var pipRequested = false
+    private var pipStartSent = false
 
     override init() {
         super.init()
@@ -89,13 +93,129 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     }
 
     func attach(_ layer: AVPlayerLayer) {
-        guard pip == nil, AVPictureInPictureController.isPictureInPictureSupported() else { return }
-        pip = AVPictureInPictureController(playerLayer: layer)
+        guard AVPictureInPictureController.isPictureInPictureSupported() else { return }
+        if pip?.contentSource?.playerLayer === layer { return }
+        vlcPiPTask?.cancel(); vlcPiPTask = nil
+        vlcSurface = nil
+        installPiP(AVPictureInPictureController.ContentSource(playerLayer: layer))
+    }
+
+    func attachVLC(_ surface: VLCVideoSurface) {
+        guard AVPictureInPictureController.isPictureInPictureSupported() else { return }
+        vlcSurface = surface
+        if pip?.contentSource?.sampleBufferDisplayLayer === surface.sampleLayer {
+            if pipRequested { startVLCFrameBridge() }
+            return
+        }
+        surface.sampleLayer.videoGravity = .resizeAspect
+        surface.sampleLayer.backgroundColor = UIColor.clear.cgColor
+        // VLC keeps rendering the visible picture. The sample layer feeds the
+        // system PiP window from occasional decoded VLC snapshots.
+        surface.sampleLayer.opacity = 0.01
+        installPiP(AVPictureInPictureController.ContentSource(sampleBufferDisplayLayer: surface.sampleLayer, playbackDelegate: self))
+        if pipRequested { startVLCFrameBridge() }
+    }
+
+    func startPictureInPicture() {
+        guard let pip else { return }
+        if backend == .native {
+            pip.startPictureInPicture()
+        } else {
+            pipRequested = true
+            pipStartSent = false
+            startVLCFrameBridge()
+        }
+    }
+
+    private func installPiP(_ source: AVPictureInPictureController.ContentSource) {
+        pipObservation?.invalidate()
+        pip = AVPictureInPictureController(contentSource: source)
         pip?.delegate = self
         pip?.canStartPictureInPictureAutomaticallyFromInline = true
         pipObservation = pip?.observe(\.isPictureInPicturePossible, options: [.initial, .new]) { [weak self] controller, _ in
             Task { @MainActor in self?.pipAvailable = controller.isPictureInPicturePossible }
         }
+    }
+
+    private func startVLCFrameBridge() {
+        guard vlcPiPTask == nil else { return }
+        vlcPiPTask = Task { [weak self] in
+            var captureFailures = 0
+            while !Task.isCancelled {
+                guard let self, self.pipRequested, self.backend == .vlc,
+                      (self.vlc.state == .playing || self.vlc.state == .paused),
+                      let surface = self.vlcSurface,
+                      self.vlc.videoSize.width > 0, self.vlc.videoSize.height > 0 else {
+                    try? await Task.sleep(for: .milliseconds(350))
+                    continue
+                }
+                let path = (NSTemporaryDirectory() as NSString).appendingPathComponent("arc-pip-\(UUID().uuidString).jpg")
+                self.vlc.saveVideoSnapshot(at: path, withWidth: 960, andHeight: 540)
+                var image: UIImage?
+                for _ in 0..<12 {
+                    if FileManager.default.fileExists(atPath: path) {
+                        image = UIImage(contentsOfFile: path)
+                        break
+                    }
+                    try? await Task.sleep(for: .milliseconds(10))
+                }
+                try? FileManager.default.removeItem(atPath: path)
+                if let image, let sample = Self.sampleBuffer(from: image) {
+                    captureFailures = 0
+                    surface.sampleLayer.enqueue(sample)
+                    if self.pip?.isPictureInPicturePossible == true {
+                        self.pipAvailable = true
+                        if !self.pipStartSent {
+                            self.pipStartSent = true
+                            self.pip?.startPictureInPicture()
+                        }
+                    }
+                } else {
+                    captureFailures += 1
+                    if captureFailures >= 24 {
+                        self.error = "O VLC não conseguiu preparar o vídeo para PiP."
+                        self.pipRequested = false
+                        break
+                    }
+                }
+                // Snapshot-based PiP is isolated to VLC playback, so AVPlayer
+                // streams retain their native zero-copy path.
+                try? await Task.sleep(for: .milliseconds(90))
+            }
+        }
+    }
+
+    private static func sampleBuffer(from image: UIImage) -> CMSampleBuffer? {
+        guard let cgImage = image.cgImage else { return nil }
+        let width = 960, height = 540
+        var pixelBuffer: CVPixelBuffer?
+        let attributes: [String: Any] = [
+            kCVPixelBufferCGImageCompatibilityKey as String: true,
+            kCVPixelBufferCGBitmapContextCompatibilityKey as String: true,
+            kCVPixelBufferIOSurfacePropertiesKey as String: [:]
+        ]
+        guard CVPixelBufferCreate(kCFAllocatorDefault, width, height, kCVPixelFormatType_32BGRA, attributes as CFDictionary, &pixelBuffer) == kCVReturnSuccess,
+              let pixelBuffer else { return nil }
+        CVPixelBufferLockBaseAddress(pixelBuffer, [])
+        defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, []) }
+        guard let context = CGContext(
+            data: CVPixelBufferGetBaseAddress(pixelBuffer), width: width, height: height,
+            bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(pixelBuffer),
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+        ) else { return nil }
+        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+        var format: CMVideoFormatDescription?
+        guard CMVideoFormatDescriptionCreateForImageBuffer(allocator: kCFAllocatorDefault, imageBuffer: pixelBuffer, formatDescriptionOut: &format) == noErr,
+              let format else { return nil }
+        var timing = CMSampleTimingInfo(
+            duration: CMTime(value: 1, timescale: 10),
+            presentationTimeStamp: CMTime(seconds: CACurrentMediaTime(), preferredTimescale: 600),
+            decodeTimeStamp: .invalid
+        )
+        var sample: CMSampleBuffer?
+        guard CMSampleBufferCreateReadyWithImageBuffer(allocator: kCFAllocatorDefault, imageBuffer: pixelBuffer, formatDescription: format, sampleTiming: &timing, sampleBufferOut: &sample) == noErr else { return nil }
+        return sample
     }
 
     func prepare(request: PlaybackRequest, addons: AddonStore, preferences: Preferences, resume: Double) async {
@@ -346,7 +466,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     private func scheduleStallWatchdog(source: StreamSource) {
         stallTask?.cancel()
         stallTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(10))
+            try? await Task.sleep(for: .seconds(7))
             guard let self, !Task.isCancelled, self.loading, self.selectedSource == source.id else { return }
             self.failed.insert(source.id)
             self.attemptFallback()
@@ -482,6 +602,8 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         if let observer { player.removeTimeObserver(observer); self.observer = nil }
         if let endObserver { NotificationCenter.default.removeObserver(endObserver); self.endObserver = nil }
         pipObservation?.invalidate()
+        pipRequested = false; pipStartSent = false
+        vlcPiPTask?.cancel(); vlcPiPTask = nil
         playingObservation?.invalidate()
         pip?.delegate = nil
         pip = nil
@@ -548,9 +670,32 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     }
 
     func pictureInPictureControllerDidStartPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) { pipActive = true }
-    func pictureInPictureControllerDidStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) { pipActive = false }
-    func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, failedToStartPictureInPictureWithError error: Error) { self.error = "Picture in Picture indisponível neste momento." }
+    func pictureInPictureControllerDidStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
+        pipActive = false; pipRequested = false; pipStartSent = false
+        vlcPiPTask?.cancel(); vlcPiPTask = nil
+    }
+    func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, failedToStartPictureInPictureWithError error: Error) {
+        pipRequested = false; pipStartSent = false
+        vlcPiPTask?.cancel(); vlcPiPTask = nil
+        self.error = "Picture in Picture indisponível neste momento."
+    }
     func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void) { completionHandler(true) }
+
+    func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, setPlaying playing: Bool) {
+        if playing != self.playing { toggle() }
+    }
+    func pictureInPictureControllerTimeRangeForPlayback(_ pictureInPictureController: AVPictureInPictureController) -> CMTimeRange {
+        // VLC snapshots use host-clock timestamps in an ongoing sample-buffer
+        // feed. The PiP transport delegates still seek the real VLC timeline.
+        CMTimeRange(start: .zero, duration: .positiveInfinity)
+    }
+    func pictureInPictureControllerIsPlaybackPaused(_ pictureInPictureController: AVPictureInPictureController) -> Bool { !playing }
+    func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, didTransitionToRenderSize newRenderSize: CMVideoDimensions) {}
+    func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, skipByInterval skipInterval: CMTime, completion completionHandler: @escaping @Sendable () -> Void) {
+        seek(position + skipInterval.seconds)
+        completionHandler()
+    }
+    func pictureInPictureControllerShouldProhibitBackgroundAudioPlayback(_ pictureInPictureController: AVPictureInPictureController) -> Bool { false }
 
     private func languageName(_ code: String) -> String {
         Locale(identifier: "pt").localizedString(forLanguageCode: code) ?? code
@@ -584,16 +729,34 @@ struct NativeVideoSurface: UIViewRepresentable {
     }
 }
 
+final class VLCVideoSurface: UIView {
+    let sampleLayer = AVSampleBufferDisplayLayer()
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        layer.addSublayer(sampleLayer)
+    }
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        layer.addSublayer(sampleLayer)
+    }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        sampleLayer.frame = bounds
+    }
+}
+
 struct VLCVideoView: UIViewRepresentable {
-    let player: VLCMediaPlayer
-    func makeUIView(context: Context) -> UIView {
-        let view = UIView()
+    @ObservedObject var engine: PlayerEngine
+    func makeUIView(context: Context) -> VLCVideoSurface {
+        let view = VLCVideoSurface()
         view.backgroundColor = .black
-        player.drawable = view
+        engine.vlc.drawable = view
+        engine.attachVLC(view)
         return view
     }
-    func updateUIView(_ uiView: UIView, context: Context) {
-        if player.drawable as? UIView !== uiView { player.drawable = uiView }
+    func updateUIView(_ uiView: VLCVideoSurface, context: Context) {
+        if engine.vlc.drawable as? UIView !== uiView { engine.vlc.drawable = uiView }
+        engine.attachVLC(uiView)
     }
 }
 
@@ -601,7 +764,7 @@ struct PlayerVideoSurface: View {
     @ObservedObject var engine: PlayerEngine
     var body: some View {
         if engine.backend == .vlc {
-            VLCVideoView(player: engine.vlc)
+            VLCVideoView(engine: engine)
         } else {
             NativeVideoSurface(engine: engine)
         }

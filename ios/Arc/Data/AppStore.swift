@@ -69,7 +69,9 @@ final class AppStore: ObservableObject {
         if let existing = saved.first(where: { $0.key == item.key }) {
             context.delete(existing); removedItem = item; notify("Removido da lista")
         } else {
-            context.insert(LibraryItem(key: item.key, mediaId: item.id, type: item.type, name: item.name, poster: item.poster, background: item.background, logo: item.logo, year: item.year, rating: item.imdbRating))
+            let savedItem = LibraryItem(key: item.key, mediaId: item.id, type: item.type, name: item.name, poster: item.poster, background: item.background, logo: item.logo, year: item.year, rating: item.imdbRating)
+            savedItem.genres = item.genres ?? []
+            context.insert(savedItem)
             removedItem = nil; notify("Adicionado à lista")
         }
         persist()
@@ -117,7 +119,11 @@ final class AppStore: ObservableObject {
     }
 }
 extension LibraryItem {
-    var media: MetaPreview { MetaPreview(id: mediaId, type: type, name: name, poster: poster, background: background, year: year, rating: rating) }
+    var media: MetaPreview {
+        var item = MetaPreview(id: mediaId, type: type, name: name, poster: poster, background: background, year: year, rating: rating)
+        item.genres = genres
+        return item
+    }
 }
 extension ProgressEntry {
     var media: MetaPreview { MetaPreview(id: mediaId, type: type, name: name, poster: poster, background: background) }

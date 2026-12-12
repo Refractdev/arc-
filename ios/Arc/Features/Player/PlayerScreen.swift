@@ -166,14 +166,14 @@ struct PlayerScreen: View {
                 .lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)
             AirPlayButton().frame(width: 44, height: 44).accessibilityLabel("AirPlay")
-            Button(landscape ? "Restaurar ecrã" : "Ecrã inteiro", systemImage: landscape ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") {
+            Button(landscape ? "Restaurar ecrã" : "Rodar para ecrã inteiro", systemImage: landscape ? "rotate.left" : "rotate.right") {
                 setLandscape(!landscape)
             }
             .labelStyle(.iconOnly)
             .buttonStyle(.glass)
             .buttonBorderShape(.circle)
             .accessibilityLabel(landscape ? "Restaurar ecrã vertical" : "Rodar para ecrã inteiro")
-            Button(engine.fill ? "Ajustar ao ecrã" : "Preencher o ecrã", systemImage: engine.fill ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") { engine.fill.toggle() }
+            Button(engine.fill ? "Ajustar ao ecrã" : "Preencher o vídeo", systemImage: engine.fill ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") { engine.fill.toggle() }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.glass)
                 .buttonBorderShape(.circle)
@@ -190,8 +190,8 @@ struct PlayerScreen: View {
                     quickAction("Episódios", "rectangle.stack") { panel = .episodes }
                 }
                 quickAction("Velocidade", "speedometer") { panel = .speed }
-                if engine.pipAvailable && engine.backend == .native {
-                    quickAction("PiP", "pip.enter") { engine.pip?.startPictureInPicture() }
+                if engine.pipAvailable || (engine.backend == .vlc && engine.duration > 0) {
+                    quickAction("PiP", "pip.enter") { engine.startPictureInPicture() }
                 }
             }
         }
@@ -350,7 +350,12 @@ struct PlayerScreen: View {
     }
 
     private func prepare() async {
-        let detailed = await Deadline.race(seconds: 3) { await addons.detail(active.media) } ?? active.media
+        let playback = active
+        let detailTask = Task { await Deadline.race(seconds: 3) { await addons.detail(playback.media) } ?? playback.media }
+        var detailed = playback.media
+        if playback.episode == nil, playback.media.isSeries, (playback.media.videos ?? []).isEmpty {
+            detailed = await detailTask.value
+        }
         resolvedMedia = detailed
         if current == nil, request.episode == nil, let videos = detailed.videos, !videos.isEmpty {
             let resume = app.progress.first { $0.mediaId == detailed.id && $0.fraction < 0.95 }
@@ -402,6 +407,13 @@ struct PlayerScreen: View {
             preferences: app.preferences,
             resume: (entry?.fraction ?? 1) < 0.95 ? (entry?.position ?? 0) : 0
         )
+        if detailed.videos == nil || detailed.logo == nil || detailed.description == nil {
+            Task { @MainActor in
+                let enriched = await detailTask.value
+                guard active.media.id == playback.media.id else { return }
+                resolvedMedia = enriched
+            }
+        }
         scheduleHide()
     }
 

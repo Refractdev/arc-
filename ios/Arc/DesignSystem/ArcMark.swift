@@ -7,7 +7,7 @@ struct ArcMark: View {
     var body: some View {
         PortalMark()
             .stroke(
-                LinearGradient(colors: [Color.white, Color(hex: 0xC9AA78)], startPoint: .topLeading, endPoint: .bottomTrailing),
+                LinearGradient(colors: [Color.white, Color(hex: 0x0A84FF)], startPoint: .topLeading, endPoint: .bottomTrailing),
                 style: StrokeStyle(lineWidth: size * 0.075, lineCap: .round, lineJoin: .round)
             )
             .frame(width: size, height: size)

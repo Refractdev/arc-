@@ -79,7 +79,7 @@ struct HeroPager: View {
                 .scrollTargetBehavior(.paging)
                 .scrollPosition(id: $position)
             }
-            .frame(height: 410)
+            .frame(height: min(max(UIScreen.main.bounds.height * 0.70, 520), 700))
 
             HStack(spacing: 7) {
                 ForEach(Array(items.prefix(5).enumerated()), id: \.element.key) { index, item in
@@ -106,53 +106,35 @@ private struct HeroPage: View {
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
-            Group {
-                if let backdrop = item.backdropURL {
-                    AsyncPoster(url: backdrop, width: 2000)
-                } else {
-                    LinearGradient(colors: [Theme.elevated, .black], startPoint: .top, endPoint: .bottom)
-                }
-            }
-            .frame(width: size.width, height: size.height)
-            .clipped()
-            .blur(radius: 12)
-            .overlay(.black.opacity(0.38))
-
-            HStack(spacing: 0) {
-                Spacer(minLength: size.width * 0.43)
-                if item.posterURL != nil {
-                    AsyncPoster(url: item.posterURL, contentMode: .fit, width: 850)
-                        .frame(width: size.width * 0.48, height: size.height - 28)
-                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(.white.opacity(0.14), lineWidth: 1))
-                        .shadow(color: .black.opacity(0.45), radius: 22, y: 12)
-                        .padding(.trailing, 18)
-                }
+            if let backdrop = item.backdropURL {
+                AsyncPoster(url: backdrop, contentMode: .fill, width: 1800)
+                    .frame(width: size.width, height: size.height)
+                    .clipped()
+            } else if let poster = item.posterURL {
+                AsyncPoster(url: poster, blurredFill: true, width: 1400)
+                    .frame(width: size.width, height: size.height)
+            } else {
+                LinearGradient(colors: [Theme.elevated, .black], startPoint: .top, endPoint: .bottom)
             }
 
-            // Cinema scrims: bottom for text, left for contrast on wide screens.
             LinearGradient(
                 stops: [
-                    .init(color: .black.opacity(0.25), location: 0),
-                    .init(color: .black.opacity(0.68), location: 0.58),
+                    .init(color: .black.opacity(0.06), location: 0),
+                    .init(color: .black.opacity(0.12), location: 0.30),
+                    .init(color: .black.opacity(0.72), location: 0.68),
                     .init(color: Theme.background, location: 1)
                 ],
                 startPoint: .top,
                 endPoint: .bottom
             )
 
-            LinearGradient(
-                colors: [.black.opacity(0.55), .clear],
-                startPoint: .leading,
-                endPoint: .trailing
-            )
-            .frame(maxWidth: .infinity, alignment: .leading)
-
             VStack(alignment: .leading, spacing: 12) {
                 Spacer(minLength: 0)
 
                 AsyncLogo(url: item.logoURL, fallback: item.name, height: 58)
-                    .frame(maxWidth: size.width * 0.56, alignment: .leading)
+                    .frame(maxWidth: size.width * 0.88, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .onTapGesture { app.selectedTitle = item }
 
                 HStack(spacing: 8) {
                     if let year = item.year { Text(year) }
@@ -166,39 +148,55 @@ private struct HeroPage: View {
                 .foregroundStyle(.white.opacity(0.78))
                 .lineLimit(1)
 
-                HStack(spacing: 14) {
-                    Button { app.startPlayback(PlaybackRequest(media: item)) } label: {
-                        Label("Reproduzir", systemImage: "play.fill")
-                            .font(.subheadline.weight(.semibold))
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 10)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.white)
-                    .foregroundStyle(.black)
-                    .buttonBorderShape(.capsule)
-
-                    Button { app.selectedTitle = item } label: {
-                        Label("Detalhes", systemImage: "info.circle")
-                            .font(.subheadline.weight(.medium))
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 10)
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.white)
-                    .accessibilityLabel("Detalhes de \(item.name)")
-                }
-                .padding(.top, 2)
+                AppleTVActions(item: item, play: { app.startPlayback(PlaybackRequest(media: item)) }, save: { app.toggleSave(item) })
+                    .padding(.top, 4)
             }
             .padding(.leading, 20)
-            .padding(.trailing, size.width * 0.42)
-            .padding(.bottom, 24)
+            .padding(.trailing, 20)
+            .padding(.bottom, 34)
             .frame(width: size.width, height: size.height, alignment: .bottomLeading)
         }
         .frame(width: size.width, height: size.height)
         .clipShape(Rectangle())
         .contentShape(Rectangle())
         .accessibilityElement(children: .contain)
+    }
+}
+
+/// Shared Apple TV inspired Play and list controls for the Home hero and title page.
+struct AppleTVActions: View {
+    let item: MetaPreview
+    let play: () -> Void
+    let save: () -> Void
+    @EnvironmentObject private var app: AppStore
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Button(action: play) {
+                Label("Reproduzir", systemImage: "play.fill")
+                    .font(.headline.weight(.bold))
+                    .foregroundStyle(.black)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .frame(maxWidth: min(250, UIScreen.main.bounds.width - 150), minHeight: 54)
+                    .padding(.horizontal, 20)
+                    .background(.white, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Reproduzir \(item.name)")
+
+            Button(action: save) {
+                Image(systemName: app.isSaved(item) ? "checkmark" : "plus")
+                    .font(.title2.weight(.medium))
+                    .foregroundStyle(.white)
+                    .frame(width: 54, height: 54)
+                    .background(.white.opacity(0.20), in: Circle())
+                    .overlay(Circle().stroke(.white.opacity(0.20), lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(app.isSaved(item) ? "Remover da lista" : "Adicionar à lista")
+        }
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
