@@ -58,7 +58,6 @@ struct HeroPager: View {
     var items: [MetaPreview]
     var onSave: ((MetaPreview) -> Void)? = nil
     @State private var position: String?
-    @State private var heroVisible = false
 
     var body: some View {
         VStack(spacing: 10) {
@@ -66,12 +65,7 @@ struct HeroPager: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(spacing: 0) {
                         ForEach(items.prefix(5), id: \.key) { item in
-                            HeroPage(
-                                item: item,
-                                size: proxy.size,
-                                onSave: onSave,
-                                trailerActive: onSave != nil && heroVisible && (position ?? items.first?.key) == item.key
-                            )
+                            HeroPage(item: item, size: proxy.size, onSave: onSave)
                                 .containerRelativeFrame(.horizontal)
                                 .id(item.key)
                         }
@@ -82,7 +76,6 @@ struct HeroPager: View {
                 .scrollPosition(id: $position)
             }
             .frame(height: min(max(UIScreen.main.bounds.height * 0.70, 520), 700))
-            .onScrollVisibilityChange(threshold: 0.75) { heroVisible = $0 }
 
             HStack(spacing: 7) {
                 ForEach(Array(items.prefix(5).enumerated()), id: \.element.key) { index, item in
@@ -104,20 +97,9 @@ struct HeroPager: View {
 
 private struct HeroPage: View {
     @EnvironmentObject private var app: AppStore
-    @EnvironmentObject private var addons: AddonStore
-    @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let item: MetaPreview
     let size: CGSize
     let onSave: ((MetaPreview) -> Void)?
-    let trailerActive: Bool
-    @State private var trailerID: String?
-    @State private var showTrailer = false
-    @State private var muted = true
-
-    private var canPreview: Bool {
-        trailerActive && scenePhase == .active && app.selection == .home && app.playback == nil && app.selectedTitle == nil
-    }
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
@@ -144,18 +126,6 @@ private struct HeroPage: View {
                 startPoint: .top,
                 endPoint: .bottom
             )
-
-            if canPreview, showTrailer, let trailerID {
-                TrailerWebView(videoID: trailerID, autoplay: true, muted: muted) {
-                    showTrailer = false
-                    self.trailerID = nil
-                }
-                .id(trailerID)
-                .frame(height: min(size.height - 300, 320))
-                .frame(maxHeight: .infinity, alignment: .top)
-                .padding(.top, 58)
-                .transition(.opacity)
-            }
 
             VStack(alignment: .leading, spacing: 12) {
                 Spacer(minLength: 0)
@@ -185,27 +155,6 @@ private struct HeroPage: View {
                     else { app.toggleSave(item) }
                 }, compact: onSave != nil)
                 .padding(.top, 4)
-
-                if canPreview, trailerID != nil {
-                    HStack(spacing: 12) {
-                        Button {
-                            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { showTrailer.toggle() }
-                        } label: {
-                            Label(showTrailer ? "Fechar trailer" : "Ver trailer", systemImage: showTrailer ? "xmark" : "play.rectangle")
-                        }
-                        if showTrailer {
-                            Button {
-                                muted.toggle()
-                            } label: {
-                                Label(muted ? "Ativar som" : "Silenciar", systemImage: muted ? "speaker.slash" : "speaker.wave.2")
-                            }
-                            .labelStyle(.iconOnly)
-                        }
-                    }
-                    .font(.caption.weight(.semibold))
-                    .buttonStyle(.plain)
-                    .frame(minHeight: 44)
-                }
             }
             .padding(.leading, 20)
             .padding(.trailing, 20)
@@ -216,25 +165,6 @@ private struct HeroPage: View {
         .clipShape(Rectangle())
         .contentShape(Rectangle())
         .accessibilityElement(children: .contain)
-        .task(id: canPreview) {
-            showTrailer = false
-            guard canPreview else { return }
-            muted = true
-            try? await Task.sleep(for: .milliseconds(650))
-            guard !Task.isCancelled else { return }
-            if trailerID == nil {
-                let preview = item.youtubeTrailerIDs.first
-                if let preview { trailerID = preview }
-                else {
-                    let detail = await addons.detail(item)
-                    guard !Task.isCancelled else { return }
-                    trailerID = detail.youtubeTrailerIDs.first
-                }
-            }
-            if !reduceMotion, trailerID != nil {
-                withAnimation(.easeInOut(duration: 0.22)) { showTrailer = true }
-            }
-        }
     }
 }
 
