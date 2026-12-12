@@ -26,11 +26,12 @@ struct TitleScreen: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 24) {
-                ZStack {
+                ZStack(alignment: .bottom) {
                     AsyncPoster(url: item.backdropURL)
                     if ambientTrailer, scenePhase == .active, let source = item.trailers?.first?.source {
                         TrailerWebView(videoID: source, ambient: true).allowsHitTesting(false).accessibilityHidden(true)
                     }
+                    LinearGradient(colors: [.clear, Theme.background], startPoint: .top, endPoint: .bottom).frame(height: 110).allowsHitTesting(false)
                 }.aspectRatio(16 / 9, contentMode: .fit).clipped()
                 VStack(alignment: .leading, spacing: 16) {
                     Text(item.name).font(.largeTitle.bold()).fixedSize(horizontal: false, vertical: true)

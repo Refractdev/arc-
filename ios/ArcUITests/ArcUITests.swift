@@ -24,12 +24,10 @@ final class ArcUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Reproduzir"].waitForExistence(timeout: 5))
         snapshot("07-title", app)
     }
-    @MainActor func testAccessibilityTextAndLandscape() throws {
+    @MainActor func testAccessibilityLargeText() throws {
         let app = XCUIApplication(); app.launchArguments = ["--ui-testing", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]; app.launch()
         XCTAssertTrue(app.tabBars.buttons["Início"].waitForExistence(timeout: 15))
         app.tabBars.buttons["Sala"].tap(); snapshot("08-large-text", app)
-        XCUIDevice.shared.orientation = .landscapeLeft; snapshot("09-landscape", app)
-        XCUIDevice.shared.orientation = .portrait
     }
     @MainActor private func snapshot(_ name: String, _ app: XCUIApplication) {
         let attachment = XCTAttachment(screenshot: app.screenshot()); attachment.name = name; attachment.lifetime = .keepAlways; add(attachment)

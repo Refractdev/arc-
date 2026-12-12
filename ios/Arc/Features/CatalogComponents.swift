@@ -28,9 +28,10 @@ extension MetaPreview {
 }
 struct MediaGrid: View {
     let items: [MetaPreview]
+    var minimum: CGFloat = 145
     @Environment(\.dynamicTypeSize) private var typeSize
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 240 : 145), spacing: 16)], alignment: .leading, spacing: 22) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? max(minimum, 240) : minimum), spacing: 12)], alignment: .leading, spacing: 22) {
             ForEach(items, id: \.key) { item in
                 GridMediaCard(item: item)
             }
@@ -45,23 +46,24 @@ struct HeroPager: View {
     var body: some View {
         VStack(spacing: 12) {
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: 12) {
+                LazyHStack(spacing: 0) {
                     ForEach(items.prefix(5), id: \.key) { item in
                         VStack(alignment: .leading, spacing: 12) {
                             Button { app.selectedTitle = item } label: {
                                 AsyncPoster(url: item.backdropURL)
                                     .aspectRatio(16 / 9, contentMode: .fit)
                                     .clipped()
-                                    .clipShape(RoundedRectangle(cornerRadius: 22))
                             }.buttonStyle(.pressableCard).accessibilityLabel(item.name)
-                            Text(item.name).font(.title.bold()).lineLimit(2)
-                            Text(item.subtitle).font(.subheadline).foregroundStyle(.secondary)
-                            HStack {
-                                Button("Reproduzir", systemImage: "play.fill") { app.startPlayback(PlaybackRequest(media: item)) }
-                                    .buttonStyle(.borderedProminent).tint(.white).foregroundStyle(.black).buttonBorderShape(.capsule)
-                                Button("Detalhes", systemImage: "info") { app.selectedTitle = item }
-                                    .labelStyle(.iconOnly).buttonStyle(.bordered).buttonBorderShape(.circle)
-                            }
+                            VStack(alignment: .leading, spacing: 12) {
+                                Text(item.name).font(.title.bold()).lineLimit(2)
+                                Text(item.subtitle).font(.subheadline).foregroundStyle(.secondary)
+                                HStack {
+                                    Button("Reproduzir", systemImage: "play.fill") { app.startPlayback(PlaybackRequest(media: item)) }
+                                        .buttonStyle(.borderedProminent).tint(.white).foregroundStyle(.black).buttonBorderShape(.capsule)
+                                    Button("Detalhes", systemImage: "info") { app.selectedTitle = item }
+                                        .labelStyle(.iconOnly).buttonStyle(.bordered).buttonBorderShape(.circle)
+                                }
+                            }.padding(.horizontal, Theme.screenPadding)
                         }
                         .containerRelativeFrame(.horizontal)
                         .id(item.key)
@@ -69,8 +71,7 @@ struct HeroPager: View {
                     }
                 }.scrollTargetLayout()
             }
-            .scrollTargetBehavior(.viewAligned).scrollPosition(id: $position)
-            .contentMargins(.horizontal, Theme.screenPadding, for: .scrollContent)
+            .scrollTargetBehavior(.paging).scrollPosition(id: $position)
             HStack(spacing: 7) {
                 ForEach(Array(items.prefix(5).enumerated()), id: \.element.key) { index, item in
                     Button { withAnimation(reduceMotion ? nil : .snappy) { position = item.key } } label: {

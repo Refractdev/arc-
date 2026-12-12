@@ -25,7 +25,7 @@ struct UniversesScreen: View {
                     HStack { ForEach(Universe.all) { u in Button(u.name) { selected = u.id }.buttonStyle(.bordered).tint(selected == u.id ? Theme.accent : .gray) } }.padding(.horizontal, 20)
                 }
                 MediaTypePicker(selection: $type).padding(.horizontal, 20)
-                if let universe { MediaGrid(items: universe.items.filter { type == "all" || $0.type == type }) }
+                if let universe { MediaGrid(items: universe.items.filter { type == "all" || $0.type == type }, minimum: 104) }
             }.padding(.bottom, 20)
         }.navigationTitle("Universos").navigationBarTitleDisplayMode(.inline)
     }
