@@ -20,6 +20,7 @@ final class ArcUITests: XCTestCase {
         app.buttons["Universos"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Marvel"].firstMatch.waitForExistence(timeout: 5))
         snapshot("06-universes", app)
+        app.swipeUp()
         app.buttons.matching(NSPredicate(format: "label CONTAINS 'Avengers: Endgame'")).firstMatch.tap()
         XCTAssertTrue(app.buttons["Reproduzir"].waitForExistence(timeout: 5))
         snapshot("07-title", app)

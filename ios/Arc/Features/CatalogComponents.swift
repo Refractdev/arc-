@@ -16,6 +16,7 @@ struct MediaCard: View {
             )
         }
         .buttonStyle(.pressableCard)
+        .accessibilityLabel("\(item.name), \(item.subtitle)")
         .modifier(MediaZoomSource(sourceID: sourceID))
         .contextMenu {
             Button(app.isSaved(item) ? "Remover da lista" : "Adicionar à lista", systemImage: app.isSaved(item) ? "bookmark.slash" : "bookmark") { app.toggleSave(item) }
@@ -276,6 +277,7 @@ struct GridMediaCard: View {
             .foregroundStyle(.primary)
         }
         .buttonStyle(.pressableCard)
+        .accessibilityLabel("\(item.name), \(item.subtitle)")
         .modifier(MediaZoomSource(sourceID: sourceID))
         .contextMenu {
             Button(app.isSaved(item) ? "Remover da lista" : "Guardar", systemImage: "bookmark") { app.toggleSave(item) }
