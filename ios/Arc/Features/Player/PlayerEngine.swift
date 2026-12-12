@@ -254,7 +254,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
                 if let subtitleGroup, let preferred = preferences?.subtitleLanguage, preferred != "off",
                    let option = subtitleGroup.options.first(where: { $0.locale?.language.languageCode?.identifier == preferred }) {
                     item.select(option, in: subtitleGroup)
-                    selectedSubtitle = option.name
+                    selectedSubtitle = option.displayName
                 }
             } catch { }
         }

@@ -3,7 +3,7 @@ import UIKit
 
 @MainActor
 enum ArtworkCache {
-    static let images = NSCache<NSURL, UIImage>()
+    static let images = NSCache<NSString, UIImage>()
     static let session: URLSession = {
         let c = URLSessionConfiguration.default
         c.urlCache = URLCache(memoryCapacity: 64_000_000, diskCapacity: 320_000_000)
