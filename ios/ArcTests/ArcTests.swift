@@ -1,0 +1,42 @@
+import XCTest
+import SwiftData
+@testable import Arc
+
+final class ArcTests: XCTestCase {
+    func testSubtitleFormats() {
+        let srt = "1\r\n00:00:01,200 --> 00:00:04,000\r\nOlá <i>arc</i>\r\n\r\n2\r\n00:00:05,000 --> 00:00:06,000\r\nA seguir"
+        let cues = SubtitleParser.parse(srt)
+        XCTAssertEqual(cues.count, 2); XCTAssertEqual(cues[0].start, 1.2); XCTAssertEqual(cues[0].text, "Olá arc")
+        XCTAssertEqual(SubtitleParser.parse("WEBVTT\n\n00:01.500 --> 00:03.000 align:start\nHello").first?.start, 1.5)
+        XCTAssertTrue(SubtitleParser.parse("broken").isEmpty)
+    }
+    func testAddonSearchEscapesPathDelimiters() throws {
+        let client = AddonClient(transportURL: try AddonClient.normalizedURL("stremio://example.com/config/manifest.json"))
+        let url = client.resourceURL(["catalog", "movie", "top"], extra: ["search": "A&B / C?=D"])
+        XCTAssertTrue(url.absoluteString.contains("A%26B%20%2F%20C%3F%3DD"))
+        XCTAssertTrue(url.absoluteString.hasPrefix("https://example.com/config/catalog/movie/top/"))
+        XCTAssertThrowsError(try AddonClient.normalizedURL("javascript:alert(1)"))
+    }
+    func testManifestSupportsModernExtra() throws {
+        let data = Data(#"{"id":"test","name":"Test","resources":["catalog",{"name":"stream"}],"catalogs":[{"id":"search","type":"movie","extra":[{"name":"search","isRequired":true}]}]}"#.utf8)
+        let manifest = try JSONDecoder().decode(AddonManifest.self, from: data)
+        XCTAssertTrue(manifest.catalogs[0].supportsSearch); XCTAssertTrue(manifest.catalogs[0].requiresSearch)
+        XCTAssertEqual(manifest.resources.map(\.name), ["catalog", "stream"])
+    }
+    func testRejectsInvalidBackupAndDetectsSecrets() {
+        XCTAssertThrowsError(try ArcBackup(data: Data("{}".utf8)))
+        XCTAssertTrue(ArcBackup.hasCredential("https://torrentio.strem.fun/realdebrid=secret/manifest.json"))
+    }
+    @MainActor func testImportKeepsNewestAndDoesNotDuplicate() throws {
+        let container = try ModelContainer(for: LibraryItem.self, ProgressEntry.self, HistoryEntry.self, AddonRecord.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let app = AppStore(); app.configure(container.mainContext)
+        let row: [String: Any] = ["mediaId":"tt1", "mediaType":"movie", "title":"Test", "savedAt":1000, "favorite":true]
+        let json: [String: Any] = ["format":"arc-backup", "version":1, "library":[row], "history":[], "addons":[], "settings":[:]]
+        let backup = try ArcBackup(data: JSONSerialization.data(withJSONObject: json))
+        try backup.apply(container: container, app: app); try backup.apply(container: container, app: app)
+        let reader = ModelContext(container)
+        let values = try reader.fetch(FetchDescriptor<LibraryItem>())
+        XCTAssertEqual(values.count, 1); XCTAssertTrue(values[0].favorite)
+    }
+    func testUniverseCatalogMigrated() { XCTAssertEqual(Universe.all.count, 19); XCTAssertGreaterThan(Universe.all.flatMap(\.items).count, 180) }
+}

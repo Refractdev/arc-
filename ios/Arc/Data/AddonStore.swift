@@ -1,0 +1,148 @@
+import SwiftUI
+import SwiftData
+
+struct CatalogRail: Identifiable {
+    var id: String { addonURL.absoluteString + ":" + catalog.type + ":" + catalog.id }
+    var title: String
+    var addonURL: URL
+    var catalog: AddonCatalog
+    var items: [MetaPreview] = []
+    var error: String?
+}
+@MainActor
+final class AddonStore: ObservableObject {
+    struct LoadedAddon: Identifiable {
+        var id: String { transportURL.absoluteString }
+        let transportURL: URL
+        let manifest: AddonManifest
+        var enabled: Bool
+        var client: AddonClient { AddonClient(transportURL: transportURL) }
+    }
+    @Published var addons: [LoadedAddon] = []
+    @Published var rails: [CatalogRail] = []
+    @Published var isLoading = false
+    @Published var lastError: String?
+    private var context: ModelContext?
+    private var didLoad = false
+    func configure(_ context: ModelContext) { self.context = context }
+    func loadIfNeeded() async { if !didLoad { await load() } }
+    func load() async {
+        guard !isLoading, let context else { return }
+        isLoading = true; lastError = nil
+        defer { isLoading = false; didLoad = true }
+        do {
+            var records = try context.fetch(FetchDescriptor<AddonRecord>(sortBy: [SortDescriptor(\.addedAt)]))
+            if !UserDefaults.standard.bool(forKey: "arc.addons.seeded") {
+                for url in AddonRegistry.defaultURLs where !records.contains(where: { $0.transportURL == url.absoluteString }) {
+                    let record = AddonRecord(transportURL: url.absoluteString, manifestData: Data())
+                    context.insert(record); records.append(record)
+                }
+                try context.save(); UserDefaults.standard.set(true, forKey: "arc.addons.seeded")
+            }
+            let urls = records.compactMap { URL(string: $0.transportURL) }
+            let results = await withTaskGroup(of: (URL, AddonManifest?).self) { group in
+                for url in urls { group.addTask { (url, try? await AddonClient(transportURL: url).fetchManifest()) } }
+                var result: [URL: AddonManifest] = [:]
+                for await (url, manifest) in group { result[url] = manifest }
+                return result
+            }
+            addons = records.compactMap { record in
+                guard let url = URL(string: record.transportURL) else { return nil }
+                let cached = try? JSONDecoder().decode(AddonManifest.self, from: record.manifestData)
+                guard let manifest = results[url] ?? cached else { return nil }
+                if let data = try? JSONEncoder().encode(manifest) { record.manifestData = data }
+                return LoadedAddon(transportURL: url, manifest: manifest, enabled: record.isEnabled)
+            }
+            try context.save()
+            let failed = urls.filter { results[$0] == nil }
+            if !failed.isEmpty { lastError = "\(failed.count) addon(s) indisponíveis. Os restantes continuam disponíveis." }
+            await loadRails()
+        } catch { lastError = error.localizedDescription }
+    }
+    func loadRails() async {
+        let descriptors = addons.filter(\.enabled).flatMap { addon in
+            addon.manifest.catalogs.filter { !$0.requiresSearch }.prefix(4).map {
+                CatalogRail(title: "\(addon.manifest.name) · \($0.displayName)", addonURL: addon.transportURL, catalog: $0)
+            }
+        }
+        rails = await withTaskGroup(of: (Int, CatalogRail).self) { group in
+            for (index, rail) in descriptors.enumerated() {
+                group.addTask {
+                    var row = rail
+                    do { row.items = try await AddonClient(transportURL: row.addonURL).catalog(type: row.catalog.type, id: row.catalog.id) }
+                    catch { row.error = "Catálogo indisponível" }
+                    return (index, row)
+                }
+            }
+            var rows: [(Int, CatalogRail)] = []
+            for await row in group { rows.append(row) }
+            return rows.sorted { $0.0 < $1.0 }.map(\.1)
+        }
+    }
+    func install(_ raw: String) async throws {
+        guard let context else { throw AddonError.unavailable }
+        let url = try AddonClient.normalizedURL(raw)
+        let manifest = try await AddonClient(transportURL: url).fetchManifest()
+        let records = try context.fetch(FetchDescriptor<AddonRecord>())
+        if let record = records.first(where: { $0.transportURL == url.absoluteString }) {
+            record.manifestData = try JSONEncoder().encode(manifest); record.isEnabled = true
+        } else { context.insert(AddonRecord(transportURL: url.absoluteString, manifestData: try JSONEncoder().encode(manifest))) }
+        try context.save(); await load()
+    }
+    func setEnabled(_ id: String, enabled: Bool) {
+        do {
+            guard let context else { return }
+            let records = try context.fetch(FetchDescriptor<AddonRecord>())
+            records.first { $0.transportURL == id }?.isEnabled = enabled
+            try context.save()
+            if let index = addons.firstIndex(where: { $0.id == id }) { addons[index].enabled = enabled }
+            Task { await loadRails() }
+        } catch { lastError = error.localizedDescription }
+    }
+    func remove(_ id: String) {
+        do {
+            guard let context else { return }
+            let records = try context.fetch(FetchDescriptor<AddonRecord>())
+            for record in records where record.transportURL == id { context.delete(record) }
+            try context.save(); addons.removeAll { $0.id == id }; rails.removeAll { $0.addonURL.absoluteString == id }
+        } catch { lastError = error.localizedDescription }
+    }
+    func addons(withResource resource: String) -> [LoadedAddon] {
+        addons.filter { $0.enabled && $0.manifest.resources.contains { $0.name == resource } }
+    }
+    func detail(_ item: MetaPreview) async -> MetaPreview {
+        for addon in addons(withResource: "meta") {
+            if let meta = try? await addon.client.meta(type: item.type, id: item.id) { return meta }
+        }
+        return item
+    }
+    func streams(_ item: MetaPreview, videoID: String) async -> [StreamSource] {
+        let providers = addons(withResource: "stream")
+        return await withTaskGroup(of: [StreamSource].self) { group in
+            for addon in providers {
+                group.addTask {
+                    let sources = (try? await addon.client.streams(type: item.type, id: videoID)) ?? []
+                    return sources.map { var s = $0; s.addonName = addon.manifest.name; return s }
+                }
+            }
+            var result: [StreamSource] = []
+            for await sources in group { result += sources }
+            var seen = Set<String>()
+            return result.filter { seen.insert($0.id).inserted }.sorted { ($0.playableURL != nil ? 0 : 1) < ($1.playableURL != nil ? 0 : 1) }
+        }
+    }
+    func search(_ query: String, type: String = "all") async -> [MetaPreview] {
+        let providers = addons.filter(\.enabled)
+        return await withTaskGroup(of: [MetaPreview].self) { group in
+            for addon in providers {
+                for catalog in addon.manifest.catalogs where catalog.supportsSearch && (type == "all" || type == catalog.type) {
+                    group.addTask { (try? await addon.client.catalog(type: catalog.type, id: catalog.id, extra: ["search": query])) ?? [] }
+                }
+            }
+            var result: [MetaPreview] = []
+            for await items in group { result += items }
+            var keys = Set<String>()
+            return result.filter { keys.insert($0.key).inserted }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        }
+    }
+}

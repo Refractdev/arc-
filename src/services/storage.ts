@@ -582,3 +582,35 @@ export async function clearSearchHistory(): Promise<void> {
     // Ignore
   }
 }
+
+/** Versioned, portable backup. Credentials never leave this device. */
+export async function exportArcBackup(): Promise<void> {
+  const db = await openDB();
+  const stores = [STORE_LIBRARY, STORE_HISTORY, STORE_ADDONS, STORE_SETTINGS];
+  const tx = db.transaction(stores, 'readonly');
+  const readAll = (store: string) => new Promise<any[]>((resolve, reject) => {
+    const request = tx.objectStore(store).getAll();
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  const [library, history, addons, rows] = await Promise.all(stores.map(readAll));
+  const settings = { ...DEFAULT_SETTINGS, ...(rows.find(row => row.key === 'app_settings')?.settings ?? {}) };
+  delete (settings as Partial<AppSettings>).debridApiKey;
+  settings.streamingServerUrl = '';
+  const portableAddons = addons.map((addon: AddonManifest) => {
+    let transportUrl = addon.transportUrl;
+    const sensitive = /(?:realdebrid|torbox|alldebrid|premiumize|api_?key|token|password)=/i.test(decodeURIComponent(transportUrl));
+    if (sensitive) {
+      if (new URL(transportUrl).hostname === 'torrentio.strem.fun') transportUrl = 'https://torrentio.strem.fun/manifest.json';
+      else return null;
+    }
+    // A manifest may contain account-specific URLs in its metadata. Export only what import needs.
+    return { transportUrl, enabled: addon.enabled };
+  }).filter(Boolean);
+  const payload = { format: 'arc-backup', version: 1, exportedAt: Date.now(), library, history, addons: portableAddons, settings };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url; link.download = 'arc-backup.json'; link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

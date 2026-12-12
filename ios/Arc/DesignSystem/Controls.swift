@@ -88,14 +88,10 @@ struct GlassCircleButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: systemImage)
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(Theme.textPrimary)
-                .frame(width: 48, height: 48)
-                .background(.ultraThinMaterial, in: Circle())
-                .overlay(Circle().stroke(Color.white.opacity(0.10), lineWidth: 1))
+            Image(systemName: systemImage).font(.headline).frame(width: 22, height: 22)
         }
-        .buttonStyle(PressableCardStyle(scale: 0.92))
+        .buttonStyle(.glass)
+        .buttonBorderShape(.circle)
         .accessibilityLabel(accessibilityLabel)
     }
 }
@@ -141,11 +137,13 @@ struct Rail<Content: View>: View {
         VStack(alignment: .leading, spacing: 12) {
             SectionHeader(title: title, actionTitle: actionTitle, action: action)
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: Theme.railSpacing) {
+                LazyHStack(alignment: .top, spacing: Theme.railSpacing) {
                     content()
                 }
                 .padding(.horizontal, Theme.screenPadding)
+                .scrollTargetLayout()
             }
+            .scrollTargetBehavior(.viewAligned)
             .scrollClipDisabled()
         }
     }

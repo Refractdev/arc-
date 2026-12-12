@@ -1,62 +1,53 @@
 import SwiftUI
 
 enum AppTab: String, CaseIterable, Hashable {
-    case home
-    case cinema
-    case search
-    case library
-
+    case home, cinema, search, library
     var title: String {
-        switch self {
-        case .home: return "Início"
-        case .cinema: return "Sala"
-        case .search: return "Pesquisar"
-        case .library: return "Lista"
-        }
+        switch self { case .home: "Início"; case .cinema: "Sala"; case .search: "Pesquisar"; case .library: "Lista" }
     }
-
     var symbol: String {
-        switch self {
-        case .home: return "house.fill"
-        case .cinema: return "film.fill"
-        case .search: return "magnifyingglass"
-        case .library: return "bookmark.fill"
-        }
+        switch self { case .home: "house.fill"; case .cinema: "film.fill"; case .search: "magnifyingglass"; case .library: "bookmark.fill" }
     }
-
-    var phase: Int {
-        switch self {
-        case .home: return 4
-        case .cinema: return 9
-        case .search: return 6
-        case .library: return 6
-        }
-    }
+    var phase: Int { 0 }
 }
-
 struct RootTabView: View {
-    @State private var selection: AppTab = .home
-
+    @EnvironmentObject private var app: AppStore
+    @EnvironmentObject private var room: CinemaSession
     var body: some View {
-        TabView(selection: $selection) {
-            Tab(AppTab.home.title, systemImage: AppTab.home.symbol, value: AppTab.home) {
-                PlaceholderScreen(tab: .home)
-            }
-            Tab(AppTab.cinema.title, systemImage: AppTab.cinema.symbol, value: AppTab.cinema) {
-                PlaceholderScreen(tab: .cinema)
-            }
-            Tab(AppTab.search.title, systemImage: AppTab.search.symbol, value: AppTab.search) {
-                PlaceholderScreen(tab: .search)
-            }
-            Tab(AppTab.library.title, systemImage: AppTab.library.symbol, value: AppTab.library) {
-                PlaceholderScreen(tab: .library)
-            }
+        TabView(selection: $app.selection) {
+            Tab("Início", systemImage: "house.fill", value: AppTab.home) { NavigationStack { HomeScreen() } }
+            Tab("Sala", systemImage: "film.fill", value: AppTab.cinema) { NavigationStack { CinemaScreen() } }
+            Tab("Pesquisar", systemImage: "magnifyingglass", value: AppTab.search) { NavigationStack { SearchScreen() } }
+            Tab("Lista", systemImage: "bookmark.fill", value: AppTab.library) { NavigationStack { LibraryScreen() } }
         }
         .tint(Theme.accent)
+        .sensoryFeedback(.selection, trigger: app.selection)
+        .sheet(item: $app.selectedTitle, onDismiss: app.titleDismissed) { media in
+            NavigationStack { TitleScreen(media: media) }
+                .presentationDetents([.large]).presentationDragIndicator(.visible)
+        }
+        .fullScreenCover(item: $app.playback) { request in PlayerScreen(request: request) }
+        .safeAreaInset(edge: .bottom) {
+            if let toast = app.toast {
+                HStack {
+                    Text(toast).font(.subheadline)
+                    Spacer()
+                    if app.removedItem != nil { Button("Desfazer") { app.undoRemove() } }
+                }
+                .padding().background(.regularMaterial, in: Capsule()).padding(.horizontal)
+                .accessibilityElement(children: .contain)
+            }
+        }
+        .alert("Não foi possível concluir", isPresented: Binding(get: { app.error != nil }, set: { if !$0 { app.error = nil } })) { Button("OK") { app.error = nil } } message: { Text(app.error ?? "") }
+        .onOpenURL { url in
+            guard url.scheme == "arc" else { return }
+            if url.host == "cinema", let code = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "code" })?.value {
+                app.selection = .cinema; room.joinCode = code
+            } else if url.host == "title", let c = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+                let id = c.queryItems?.first { $0.name == "id" }?.value ?? ""
+                let type = c.queryItems?.first { $0.name == "type" }?.value ?? "movie"
+                if !id.isEmpty { app.selectedTitle = MetaPreview(id: id, type: type, name: "Título") }
+            }
+        }
     }
-}
-
-#Preview {
-    RootTabView()
-        .preferredColorScheme(.dark)
 }

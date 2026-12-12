@@ -33,6 +33,7 @@ import {
 import {
   buildTorrentioManifestUrl,
   clearCatalogCache,
+  exportArcBackup,
 } from '../services/storage';
 import { t } from '../services/i18n';
 
@@ -949,6 +950,15 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               border: '0.5px solid var(--color-separator)',
             }}
           >
+            <button
+              type="button"
+              onClick={() => { void exportArcBackup().then(() => onNotify?.(settings.interfaceLanguage === 'pt' ? 'Backup exportado' : 'Backup exported', 'success')).catch(() => onNotify?.(settings.interfaceLanguage === 'pt' ? 'Não foi possível exportar' : 'Export failed', 'error')); }}
+              className="w-full min-h-[44px] px-4 py-3 flex items-center gap-3 text-left"
+            >
+              <IconBadge bg="var(--color-accent)"><Download className="w-4 h-4" /></IconBadge>
+              <span>{settings.interfaceLanguage === 'pt' ? 'Exportar dados para a app iOS' : 'Export data for the iOS app'}</span>
+            </button>
+            <RowDivider />
             {/* Clear Cache */}
             <button
               type="button"

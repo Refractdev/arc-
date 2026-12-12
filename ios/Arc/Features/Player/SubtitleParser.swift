@@ -1,0 +1,25 @@
+import Foundation
+
+struct SubtitleCue: Equatable {
+    var start: Double
+    var end: Double
+    var text: String
+}
+enum SubtitleParser {
+    static func time(_ raw: String) -> Double? {
+        let chunks = raw.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".").split(separator: ":").compactMap { Double($0) }
+        guard chunks.count == 2 || chunks.count == 3 else { return nil }
+        return chunks.reduce(0) { $0 * 60 + $1 }
+    }
+    static func parse(_ source: String) -> [SubtitleCue] {
+        let normalized = source.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        return normalized.components(separatedBy: "\n\n").compactMap { block in
+            let lines = block.components(separatedBy: "\n")
+            guard let index = lines.firstIndex(where: { $0.contains("-->") }) else { return nil }
+            let parts = lines[index].components(separatedBy: "-->")
+            guard parts.count == 2, let start = time(parts[0]), let end = time(String(parts[1].trimmingCharacters(in: .whitespaces).split(separator: " ").first ?? "")), end > start else { return nil }
+            let text = lines.dropFirst(index + 1).joined(separator: "\n").replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression).replacingOccurrences(of: "&amp;", with: "&").replacingOccurrences(of: "&lt;", with: "<").replacingOccurrences(of: "&gt;", with: ">")
+            return SubtitleCue(start: start, end: end, text: text)
+        }.sorted { $0.start < $1.start }
+    }
+}

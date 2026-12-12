@@ -1,0 +1,60 @@
+import SwiftUI
+
+struct LibraryScreen: View {
+    @EnvironmentObject private var app: AppStore
+    @State private var tab = "saved"
+    @State private var type = "all"
+    @State private var sort = "recent"
+    private var items: [MetaPreview] {
+        let values = app.saved.map(\.media).filter { type == "all" || $0.type == type }
+        return sort == "name" ? values.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending } : values
+    }
+    var body: some View {
+        VStack(spacing: 0) {
+            Picker("Biblioteca", selection: $tab) { Text("Guardados").tag("saved"); Text("Continuar").tag("progress"); Text("Histórico").tag("history") }.pickerStyle(.segmented).padding()
+            if tab == "saved" {
+                ScrollView {
+                    VStack(spacing: 20) {
+                        MediaTypePicker(selection: $type).padding(.horizontal, 20)
+                        HStack {
+                            Text("\(items.count) títulos").foregroundStyle(.secondary)
+                            Spacer()
+                            Picker("Ordenar", selection: $sort) { Text("Recentes").tag("recent"); Text("Nome").tag("name") }.pickerStyle(.menu)
+                        }.padding(.horizontal, 20)
+                        Button("Adicionar à lista", systemImage: "plus") { app.selection = .search }.buttonStyle(.bordered)
+                        if items.isEmpty { empty } else { MediaGrid(items: items) }
+                    }.padding(.bottom, 20)
+                }
+            } else if tab == "progress" {
+                List {
+                    ForEach(app.progress.filter { $0.fraction < 0.95 }) { item in
+                        Button { app.selectedTitle = item.media } label: {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(item.name).foregroundStyle(.primary)
+                                ProgressView(value: item.fraction).tint(Theme.accent)
+                                Text("\(Int(item.position / 60)) de \(Int(item.duration / 60)) min").font(.caption).foregroundStyle(.secondary)
+                            }.padding(.vertical, 4)
+                        }.swipeActions { Button("Remover", role: .destructive) { app.removeProgress(item) } }
+                    }
+                    if app.progress.filter({ $0.fraction < 0.95 }).isEmpty { empty }
+                }.listStyle(.plain)
+            } else {
+                List {
+                    ForEach(app.history) { item in
+                        Button { app.selectedTitle = item.media } label: {
+                            HStack {
+                                AsyncPoster(url: item.poster.flatMap(URL.init(string:))).frame(width: 72, height: 44).clipShape(RoundedRectangle(cornerRadius: 8))
+                                VStack(alignment: .leading) { Text(item.name).foregroundStyle(.primary); Text(item.watchedAt, style: .date).font(.caption).foregroundStyle(.secondary) }
+                            }
+                        }.swipeActions { Button("Remover", role: .destructive) { app.removeHistory(item) } }
+                    }
+                    if app.history.isEmpty { empty }
+                }.listStyle(.plain)
+            }
+        }.navigationTitle("A minha lista").background(Theme.background)
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { NavigationLink("Definições", systemImage: "gearshape") { SettingsScreen() } } }
+    }
+    private var empty: some View {
+        ContentUnavailableView { Label("Ainda não há títulos", systemImage: "bookmark") } description: { Text("Guarda um título ou começa a ver para o encontrares aqui.") } actions: { Button("Explorar o catálogo") { app.selection = .home } }
+    }
+}
