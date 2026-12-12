@@ -2,7 +2,7 @@ import SwiftUI
 import AVKit
 
 @MainActor
-final class PlayerEngine: NSObject, ObservableObject, AVPictureInPictureControllerDelegate {
+final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureInPictureControllerDelegate {
     let player = AVPlayer()
     @Published var playing = false
     @Published var position = 0.0

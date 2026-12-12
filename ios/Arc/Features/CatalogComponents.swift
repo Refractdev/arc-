@@ -62,7 +62,7 @@ struct HeroPager: View {
                         }
                         .containerRelativeFrame(.horizontal)
                         .id(item.key)
-                        .scrollTransition { view, phase in view.scaleEffect(reduceMotion ? 1 : (phase.isIdentity ? 1 : 0.97)) }
+                        .scrollTransition { [reduceMotion] view, phase in view.scaleEffect(reduceMotion ? 1 : (phase.isIdentity ? 1 : 0.97)) }
                     }
                 }.scrollTargetLayout()
             }

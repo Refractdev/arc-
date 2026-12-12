@@ -11,9 +11,9 @@ struct HomeScreen: View {
                 if !featured.isEmpty { HeroPager(items: featured) }
                 ContinueRail()
                 HStack {
-                    NavigationLink("Explorar", systemImage: "square.grid.2x2") { ExploreScreen() }
+                    NavigationLink { ExploreScreen() } label: { Label("Explorar", systemImage: "square.grid.2x2") }
                     Spacer()
-                    NavigationLink("Universos", systemImage: "sparkles") { UniversesScreen() }
+                    NavigationLink { UniversesScreen() } label: { Label("Universos", systemImage: "sparkles") }
                 }.buttonStyle(.bordered).padding(.horizontal, 20)
                 if !addons.addons.isEmpty {
                     Rail(title: "Serviços") {
@@ -43,7 +43,7 @@ struct HomeScreen: View {
         .background(Theme.background).navigationTitle("Início")
         .toolbar {
             ToolbarItem(placement: .topBarLeading) { ArcMark(size: 36).accessibilityLabel("arc") }.sharedBackgroundVisibility(.hidden)
-            ToolbarItem(placement: .topBarTrailing) { NavigationLink("Definições", systemImage: "gearshape") { SettingsScreen() } }
+            ToolbarItem(placement: .topBarTrailing) { NavigationLink { SettingsScreen() } label: { Label("Definições", systemImage: "gearshape") } }
         }
         .refreshable { await addons.load() }
     }

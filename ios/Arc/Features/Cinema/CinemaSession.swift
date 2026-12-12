@@ -110,7 +110,7 @@ final class CinemaSession: NSObject, ObservableObject {
     private func send(_ packet: RoomPacket) {
         guard let session, !session.connectedPeers.isEmpty else { return }
         do { try session.send(JSONEncoder().encode(packet), toPeers: session.connectedPeers, with: .reliable) }
-        catch { error = "A ligação à sala foi interrompida." }
+        catch { self.error = "A ligação à sala foi interrompida." }
     }
     private func receive(_ data: Data, from sender: MCPeerID, session: MCSession) {
         guard self.session === session, session.connectedPeers.contains(sender), data.count <= 500_000, let packet = try? JSONDecoder().decode(RoomPacket.self, from: data) else { return }

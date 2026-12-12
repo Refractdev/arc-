@@ -48,7 +48,7 @@ struct ArcBackup {
             let item = saved[key] ?? LibraryItem(key: key, mediaId: id, type: type, name: row["title"] as! String)
             if saved[key] == nil { context.insert(item); saved[key] = item }
             item.name = row["title"] as! String; item.poster = row["poster"] as? String; item.background = row["background"] as? String
-            item.year = (row["year"] as? Int).map(String.init); item.rating = (row["rating"] as? Double).map(String.init)
+            item.year = (row["year"] as? Int).map { String($0) }; item.rating = (row["rating"] as? Double).map { String($0) }
             item.addedAt = added; item.updatedAt = added
             item.favorite = row["favorite"] as? Bool ?? false; item.genres = row["genres"] as? [String] ?? []
         }

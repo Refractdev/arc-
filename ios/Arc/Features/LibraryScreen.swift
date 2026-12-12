@@ -52,7 +52,7 @@ struct LibraryScreen: View {
                 }.listStyle(.plain)
             }
         }.navigationTitle("A minha lista").background(Theme.background)
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { NavigationLink("Definições", systemImage: "gearshape") { SettingsScreen() } } }
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { NavigationLink { SettingsScreen() } label: { Label("Definições", systemImage: "gearshape") } } }
     }
     private var empty: some View {
         ContentUnavailableView { Label("Ainda não há títulos", systemImage: "bookmark") } description: { Text("Guarda um título ou começa a ver para o encontrares aqui.") } actions: { Button("Explorar o catálogo") { app.selection = .home } }
