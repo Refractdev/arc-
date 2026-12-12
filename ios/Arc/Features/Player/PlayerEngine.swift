@@ -32,6 +32,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     @Published var selectedAudio = ""
     @Published var speed: Float = 1
     @Published var fill = false
+    @Published var switchingSource = false
     @Published var pipAvailable = false
     @Published var pipActive = false
     @Published var torrentPeers = 0
@@ -113,6 +114,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         failed.removeAll()
         attempts = 0
         resolvingSources = true
+        switchingSource = false
         sources = []
         let found = await addons.streams(request.media, videoID: request.videoID) { [weak self] partial in
             guard let self, !Task.isCancelled else { return }
@@ -137,8 +139,10 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     }
 
     private func playNext() async {
-        guard attempts < 3 else {
+        guard attempts < max(3, sources.count) else {
+            if resolvingSources { loading = true; return }
             loading = false
+            switchingSource = false
             if sources.allSatisfy({ $0.playbackKind == .unavailable }) {
                 error = "Estas fontes não são reproduzíveis neste iPhone."
             } else {
@@ -165,6 +169,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         selectTask?.cancel()
         selectTask = Task { [weak self] in
             guard let self else { return }
+            self.switchingSource = true
             await self.playNext()
         }
     }
@@ -261,6 +266,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
                 }
                 if item.status == .readyToPlay {
                     self.loading = false
+                    self.switchingSource = false
                     if self.initialOffset > 0 {
                         self.player.seek(to: CMTime(seconds: self.initialOffset, preferredTimescale: 600))
                     }
@@ -340,7 +346,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     private func scheduleStallWatchdog(source: StreamSource) {
         stallTask?.cancel()
         stallTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(8))
+            try? await Task.sleep(for: .seconds(10))
             guard let self, !Task.isCancelled, self.loading, self.selectedSource == source.id else { return }
             self.failed.insert(source.id)
             self.attemptFallback()
@@ -351,6 +357,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         self.preferences = preferences
         failed.removeAll()
         attempts = 0
+        switchingSource = false
         error = nil
         selectSourceTask?.cancel()
         selectSourceTask = Task { [weak self] in
@@ -503,6 +510,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
                 loading = state == .buffering
                 if state == .playing {
                     loading = false
+                    switchingSource = false
                     if audioOptions.isEmpty, let preferences {
                         loadVLCTracks(
                             preferredAudio: preferences.audioLanguage,

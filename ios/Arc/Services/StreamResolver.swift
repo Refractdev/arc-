@@ -60,6 +60,13 @@ enum StreamResolver {
         return unique.sorted { lhs, rhs in
             if lhs.playbackKind != rhs.playbackKind { return lhs.playbackKind > rhs.playbackKind }
 
+            let preferredLanguage = preferences.audioLanguage
+            if preferredLanguage != "all" {
+                let leftLanguage = languageScore(lhs, preferred: preferredLanguage)
+                let rightLanguage = languageScore(rhs, preferred: preferredLanguage)
+                if leftLanguage != rightLanguage { return leftLanguage > rightLanguage }
+            }
+
             if preferences.defaultQuality != "Auto" {
                 let lq = lhs.qualityLabel == preferences.defaultQuality ? 1 : 0
                 let rq = rhs.qualityLabel == preferences.defaultQuality ? 1 : 0
@@ -77,6 +84,16 @@ enum StreamResolver {
             if lQuality != rQuality { return lQuality > rQuality }
 
             return (lhs.displayName.count < rhs.displayName.count)
+        }
+    }
+
+    private static func languageScore(_ source: StreamSource, preferred: String) -> Int {
+        let text = [source.title, source.description, source.name].compactMap { $0 }.joined(separator: " ").lowercased()
+        switch preferred {
+        case "pt": return ["portugu", "dublado", "dubbed", "pt-br", "pob"].contains { text.contains($0) } ? 1 : 0
+        case "en": return ["english", "eng", "en-us"].contains { text.contains($0) } ? 1 : 0
+        case "es": return ["español", "spanish", "castellano"].contains { text.contains($0) } ? 1 : 0
+        default: return text.contains(preferred.lowercased()) ? 1 : 0
         }
     }
 

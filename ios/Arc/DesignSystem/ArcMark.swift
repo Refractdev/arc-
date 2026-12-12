@@ -1,34 +1,36 @@
 import SwiftUI
 
-/// The arc mark: an eye with a red pupil, matching public/icon.svg.
+/// Arc's new portal mark, shared by the app chrome and launch surface.
 struct ArcMark: View {
     var size: CGFloat = 88
 
     var body: some View {
-        EyeShape()
-            .stroke(Color.white, style: StrokeStyle(lineWidth: size * 0.066, lineCap: .round, lineJoin: .round))
-            .overlay(Circle().fill(Theme.accent).frame(width: size * 0.156, height: size * 0.156))
-            .frame(width: size, height: size * 0.62)
+        PortalMark()
+            .stroke(
+                LinearGradient(colors: [Color.white, Color(hex: 0xC9AA78)], startPoint: .topLeading, endPoint: .bottomTrailing),
+                style: StrokeStyle(lineWidth: size * 0.075, lineCap: .round, lineJoin: .round)
+            )
             .frame(width: size, height: size)
             .accessibilityHidden(true)
     }
 }
 
-struct EyeShape: Shape {
+struct PortalMark: Shape {
     func path(in rect: CGRect) -> Path {
         var path = Path()
-        let left = CGPoint(x: rect.minX + rect.width * 0.03, y: rect.midY)
-        let right = CGPoint(x: rect.maxX - rect.width * 0.03, y: rect.midY)
-        path.move(to: left)
-        path.addQuadCurve(
-            to: right,
-            control: CGPoint(x: rect.midX, y: rect.minY + rect.height * 0.12)
+        path.move(to: CGPoint(x: rect.width * 0.2, y: rect.height * 0.82))
+        path.addLine(to: CGPoint(x: rect.width * 0.2, y: rect.height * 0.43))
+        path.addCurve(
+            to: CGPoint(x: rect.width * 0.8, y: rect.height * 0.43),
+            control1: CGPoint(x: rect.width * 0.2, y: rect.height * 0.04),
+            control2: CGPoint(x: rect.width * 0.8, y: rect.height * 0.04)
         )
-        path.addQuadCurve(
-            to: left,
-            control: CGPoint(x: rect.midX, y: rect.maxY - rect.height * 0.12)
-        )
-        path.closeSubpath()
+        path.addLine(to: CGPoint(x: rect.width * 0.8, y: rect.height * 0.82))
+        path.move(to: CGPoint(x: rect.width * 0.35, y: rect.height * 0.82))
+        path.addLine(to: CGPoint(x: rect.width * 0.5, y: rect.height * 0.5))
+        path.addLine(to: CGPoint(x: rect.width * 0.65, y: rect.height * 0.82))
+        path.move(to: CGPoint(x: rect.width * 0.42, y: rect.height * 0.68))
+        path.addLine(to: CGPoint(x: rect.width * 0.58, y: rect.height * 0.68))
         return path
     }
 }

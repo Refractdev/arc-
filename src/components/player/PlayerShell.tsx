@@ -56,11 +56,17 @@ const sourceProviderPriority = (name: string) => {
   if (provider.includes('froststream')) return 3;
   if (provider.includes('fenixflix') || provider.includes('fenix')) return 2;
   if (provider.includes('torrentio')) return 1;
+  if (provider.includes('cotonet')) return 1;
   return 0;
 };
 
 const prioritizePlaybackSources = (streams: StreamSource[]) =>
-  [...streams].sort((a, b) => sourceProviderPriority(b.addonName) - sourceProviderPriority(a.addonName));
+  [...streams].sort((a, b) => {
+    const capability = (type: StreamSource['type']) => type === 'HLS' ? 3 : type === 'MP4' ? 2 : 1;
+    const supported = capability(b.type) - capability(a.type);
+    if (supported) return supported;
+    return sourceProviderPriority(b.addonName) - sourceProviderPriority(a.addonName);
+  });
 
 export interface VideoPlayerProps {
   item: MediaItem;
@@ -344,11 +350,13 @@ export const PlayerShell: React.FC<VideoPlayerProps> = ({
       const portugueseOnly = settings.interfaceLanguage === 'pt' || audioSourceMode === 'dubbed';
       const fenixFlix = addons.find((addon) => addon.id === 'com.fenixflix')
         || DEFAULT_ADDONS.find((addon) => addon.id === 'com.fenixflix');
+      const cotonet = addons.find((addon) => addon.id === 'org.cotonet.addon' || addon.transportUrl.includes('cotonetnet-cotonet.hf.space'))
+        || DEFAULT_ADDONS.find((addon) => addon.id === 'org.cotonet.addon');
       const frostStream = addons.find((addon) => addon.id === 'com.froststream')
         || DEFAULT_ADDONS.find((addon) => addon.id === 'com.froststream');
       const torrentio = addons.filter((addon) => addon.enabled && addon.id.toLowerCase().includes('torrentio'));
       const streamAddons = portugueseOnly
-        ? [frostStream, fenixFlix, ...torrentio]
+        ? [frostStream, fenixFlix, cotonet, ...torrentio]
             .filter((addon): addon is NonNullable<typeof addon> => Boolean(addon))
             .map((addon) => ({ ...addon, enabled: true }))
         : addons;
@@ -450,15 +458,15 @@ export const PlayerShell: React.FC<VideoPlayerProps> = ({
           ).values()
         );
         setSubtitles(allSubtitleTracks);
-        if (settings.audioLanguage && settings.audioLanguage !== 'all') {
+        if (settings.subtitleLanguage && settings.subtitleLanguage !== 'all') {
           const languageAliases: Record<string, string[]> = {
             en: ['en', 'eng'],
             pt: ['pt', 'por', 'pob'],
             es: ['es', 'spa'],
             fr: ['fr', 'fra', 'fre'],
           };
-          const aliases = languageAliases[settings.audioLanguage.toLowerCase()] || [
-            settings.audioLanguage.toLowerCase(),
+          const aliases = languageAliases[settings.subtitleLanguage.toLowerCase()] || [
+            settings.subtitleLanguage.toLowerCase(),
           ];
           const preferredSub = allSubtitleTracks.find((track) =>
             aliases.some((alias) => track.lang.toLowerCase().startsWith(alias))
@@ -473,7 +481,7 @@ export const PlayerShell: React.FC<VideoPlayerProps> = ({
     return () => {
       isMounted = false;
     };
-  }, [item.id, item.type, activeSeasonNum, activeEpisodeNum, retryNonce, audioSourceMode, settings.interfaceLanguage, dispatchPlayback]);
+  }, [item.id, item.type, activeSeasonNum, activeEpisodeNum, retryNonce, audioSourceMode, settings.interfaceLanguage, settings.audioLanguage, settings.subtitleLanguage, settings.defaultQuality, settings.streamingServerUrl, settings.debridProvider, settings.torrentioLanguage, dispatchPlayback]);
 
   const chooseAudioSourceMode = (mode: 'automatic' | 'dubbed') => {
     if (mode === audioSourceMode) return;

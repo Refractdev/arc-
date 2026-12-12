@@ -1,5 +1,6 @@
 import SwiftUI
 import AVKit
+import UIKit
 
 enum PlayerPanel: String, Identifiable { case sources, tracks, episodes, speed; var id: String { rawValue } }
 
@@ -21,6 +22,7 @@ struct PlayerScreen: View {
     @State private var scrubbing = false
     @State private var lastSaved = -10
     @State private var previousSpeed: Float = 1
+    @State private var landscape = false
 
     private var active: PlaybackRequest {
         current ?? PlaybackRequest(media: resolvedMedia ?? request.media, episode: request.episode)
@@ -97,14 +99,22 @@ struct PlayerScreen: View {
 
                             quickActions
                         }
-                        .padding(16)
-                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .padding(.horizontal, 8)
+                        .padding(.top, 12)
+                        .padding(.bottom, 8)
+                        .background(LinearGradient(colors: [.clear, .black.opacity(0.78)], startPoint: .top, endPoint: .bottom))
                     }
                     .padding(.horizontal, geometry.size.width < 375 ? 12 : 20)
                     .padding(.vertical, 12)
                 }
 
-                if engine.loading { ProgressView().tint(.white).allowsHitTesting(false) }
+                if engine.loading {
+                    ProgressView(engine.switchingSource ? "A tentar outra fonte…" : "A iniciar vídeo…")
+                        .tint(.white)
+                        .padding(12)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .allowsHitTesting(false)
+                }
                 if let error = engine.error {
                     VStack(spacing: 16) {
                         Text(error).multilineTextAlignment(.center)
@@ -140,6 +150,7 @@ struct PlayerScreen: View {
             if room.isHost { room.broadcastPlayback(position: engine.position, playing: false, rate: engine.speed, videoID: active.videoID) }
             room.onPlayback = nil
             if !engine.pipActive { engine.stop() }
+            setLandscape(false)
         }
     }
 
@@ -155,40 +166,63 @@ struct PlayerScreen: View {
                 .lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)
             AirPlayButton().frame(width: 44, height: 44).accessibilityLabel("AirPlay")
+            Button(landscape ? "Restaurar ecrã" : "Ecrã inteiro", systemImage: landscape ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") {
+                setLandscape(!landscape)
+            }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.glass)
+            .buttonBorderShape(.circle)
+            .accessibilityLabel(landscape ? "Restaurar ecrã vertical" : "Rodar para ecrã inteiro")
             Button(engine.fill ? "Ajustar ao ecrã" : "Preencher o ecrã", systemImage: engine.fill ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") { engine.fill.toggle() }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.glass)
                 .buttonBorderShape(.circle)
+                .accessibilityLabel(engine.fill ? "Preencher o ecrã" : "Ajustar ao ecrã")
         }
     }
 
     private var quickActions: some View {
-        HStack(spacing: 10) {
-            quickAction("Áudio e legendas", "captions.bubble") { panel = .tracks }
-            if isSeries {
-                quickAction("Episódios", "rectangle.stack") { panel = .episodes }
-            }
-            quickAction("Velocidade", "speedometer") { panel = .speed }
-            if engine.pipAvailable && engine.backend == .native {
-                quickAction("PiP", "pip.enter") { engine.pip?.startPictureInPicture() }
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 16) {
+                quickAction("Fontes", "line.3.horizontal.decrease.circle") { panel = .sources }
+                quickAction("Áudio e legendas", "captions.bubble") { panel = .tracks }
+                if isSeries {
+                    quickAction("Episódios", "rectangle.stack") { panel = .episodes }
+                }
+                quickAction("Velocidade", "speedometer") { panel = .speed }
+                if engine.pipAvailable && engine.backend == .native {
+                    quickAction("PiP", "pip.enter") { engine.pip?.startPictureInPicture() }
+                }
             }
         }
+        .contentMargins(.horizontal, 2, for: .scrollContent)
         .padding(.top, 2)
     }
 
     private func quickAction(_ title: String, _ symbol: String, _ action: @escaping () -> Void) -> some View {
         Button { action(); hideTask?.cancel() } label: {
-            VStack(spacing: 4) {
-                Image(systemName: symbol).font(.system(size: 16, weight: .semibold))
-                Text(title).font(.caption2).lineLimit(1)
-            }
+            Label(title, systemImage: symbol)
+                .font(.caption.weight(.medium))
+                .lineLimit(1)
             .foregroundStyle(.white)
-            .frame(minWidth: 54, maxWidth: .infinity)
-            .padding(.vertical, 6)
+            .frame(minHeight: 40)
+            .padding(.horizontal, 6)
         }
         .buttonStyle(.plain)
-        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .contentShape(Rectangle())
+    }
+
+    private func setLandscape(_ enabled: Bool) {
+        landscape = enabled
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
+        let mask: UIInterfaceOrientationMask = enabled ? .landscape : .portrait
+        scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { _ in
+            guard enabled else { return }
+            DispatchQueue.main.async {
+                landscape = false
+                app.notify("Não foi possível rodar o vídeo. Verifica o bloqueio de orientação.")
+            }
+        }
     }
 
     private func gestureZone(forward: Bool) -> some View {

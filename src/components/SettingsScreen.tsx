@@ -388,11 +388,11 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               <div className="relative flex items-center shrink-0">
                 <select
                   aria-label={t(settings.interfaceLanguage, 'Preferred Subtitle Language')}
-                  value={settings.audioLanguage}
+                  value={settings.subtitleLanguage}
                   onChange={(e) =>
                     onUpdateSettings({
                       ...settings,
-                      audioLanguage: e.target.value,
+                      subtitleLanguage: e.target.value,
                     })
                   }
                   className="appearance-none bg-transparent pr-5 py-2 text-right type-subheadline focus:outline-none cursor-pointer"

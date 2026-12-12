@@ -19,9 +19,8 @@ struct HomeScreen: View {
 
                 ContinueRail()
 
-                if !feed.topTen.isEmpty {
-                    TopTenRail(items: feed.topTen)
-                }
+                if !feed.topMovies.isEmpty { TopTenRail(title: "Filmes mais bem avaliados", items: feed.topMovies) }
+                if !feed.topSeries.isEmpty { TopTenRail(title: "Séries mais bem avaliadas", items: feed.topSeries) }
 
                 UniverseRail()
 
@@ -77,7 +76,8 @@ struct HomeScreen: View {
 /// a short, deduplicated list of catalogue rails.
 struct HomeFeed {
     var hero: [MetaPreview] = []
-    var topTen: [MetaPreview] = []
+    var topMovies: [MetaPreview] = []
+    var topSeries: [MetaPreview] = []
     var rails: [CatalogRail] = []
     var becauseTitle: String?
     var because: [MetaPreview] = []
@@ -101,10 +101,10 @@ struct HomeFeed {
         }
         hero = heroes
 
-        topTen = all
+        let rated = all.filter { $0.imdbRating.flatMap(Double.init) != nil }
             .sorted { ($0.imdbRating.flatMap(Double.init) ?? 0) > ($1.imdbRating.flatMap(Double.init) ?? 0) }
-            .prefix(10)
-            .map { $0 }
+        topMovies = Array(rated.filter { !$0.isSeries }.prefix(10))
+        topSeries = Array(rated.filter(\.isSeries).prefix(10))
 
         var used = Set(all.prefix(6).map(\.key))
         rails = source
@@ -155,10 +155,11 @@ struct ContinueRail: View {
 }
 
 struct TopTenRail: View {
+    let title: String
     let items: [MetaPreview]
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SectionHeader(title: "Top 10 hoje")
+            SectionHeader(title: title)
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .bottom, spacing: 10) {
                     ForEach(Array(items.enumerated()), id: \.element.key) { index, item in

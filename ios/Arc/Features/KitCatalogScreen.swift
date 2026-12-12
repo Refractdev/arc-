@@ -13,7 +13,7 @@ struct KitCatalogScreen: View {
         ("Ação", "flame.fill"),
         ("Drama", "theatermasks.fill"),
         ("Ficção", "atom"),
-        ("Terror", "moon.stars.fill"),
+        ("Terror", "moon.fill"),
     ]
 
     var body: some View {

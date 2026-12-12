@@ -154,6 +154,7 @@ export interface AppSettings {
   videoFit: 'contain' | 'cover';
   defaultPlaybackSpeed: number;
   audioLanguage: string;
+  subtitleLanguage: string;
   torrentioLanguage: string;
   debridProvider: DebridProvider;
   debridApiKey: string;

@@ -104,6 +104,9 @@ struct SettingsScreen: View {
                 backup = try ArcBackup(data: Data(contentsOf: url)); preview = true
             } catch { self.error = error.localizedDescription }
         }
+        .scrollContentBackground(.hidden)
+        .background(Theme.background)
+        .tint(Theme.accent)
         .sheet(isPresented: $preview) {
             NavigationStack {
                 Form {

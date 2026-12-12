@@ -79,7 +79,7 @@ struct HeroPager: View {
                 .scrollTargetBehavior(.paging)
                 .scrollPosition(id: $position)
             }
-            .frame(height: 500)
+            .frame(height: 410)
 
             HStack(spacing: 7) {
                 ForEach(Array(items.prefix(5).enumerated()), id: \.element.key) { index, item in
@@ -104,28 +104,37 @@ private struct HeroPage: View {
     let item: MetaPreview
     let size: CGSize
 
-    private var hasBackdrop: Bool { item.backdropURL != nil }
-
     var body: some View {
         ZStack(alignment: .bottomLeading) {
             Group {
                 if let backdrop = item.backdropURL {
                     AsyncPoster(url: backdrop, width: 2000)
-                } else if let poster = item.posterURL {
-                    AsyncPoster(url: poster, blurredFill: true, width: 2000)
                 } else {
                     LinearGradient(colors: [Theme.elevated, .black], startPoint: .top, endPoint: .bottom)
                 }
             }
             .frame(width: size.width, height: size.height)
             .clipped()
+            .blur(radius: 12)
+            .overlay(.black.opacity(0.38))
+
+            HStack(spacing: 0) {
+                Spacer(minLength: size.width * 0.43)
+                if item.posterURL != nil {
+                    AsyncPoster(url: item.posterURL, contentMode: .fit, width: 850)
+                        .frame(width: size.width * 0.48, height: size.height - 28)
+                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(.white.opacity(0.14), lineWidth: 1))
+                        .shadow(color: .black.opacity(0.45), radius: 22, y: 12)
+                        .padding(.trailing, 18)
+                }
+            }
 
             // Cinema scrims: bottom for text, left for contrast on wide screens.
             LinearGradient(
                 stops: [
-                    .init(color: .clear, location: 0.28),
-                    .init(color: .black.opacity(0.35), location: 0.58),
-                    .init(color: Theme.background.opacity(0.94), location: 0.86),
+                    .init(color: .black.opacity(0.25), location: 0),
+                    .init(color: .black.opacity(0.68), location: 0.58),
                     .init(color: Theme.background, location: 1)
                 ],
                 startPoint: .top,
@@ -143,7 +152,7 @@ private struct HeroPage: View {
                 Spacer(minLength: 0)
 
                 AsyncLogo(url: item.logoURL, fallback: item.name, height: 58)
-                    .frame(maxWidth: size.width * 0.78, alignment: .leading)
+                    .frame(maxWidth: size.width * 0.56, alignment: .leading)
 
                 HStack(spacing: 8) {
                     if let year = item.year { Text(year) }
@@ -161,8 +170,8 @@ private struct HeroPage: View {
                     Button { app.startPlayback(PlaybackRequest(media: item)) } label: {
                         Label("Reproduzir", systemImage: "play.fill")
                             .font(.subheadline.weight(.semibold))
-                            .padding(.horizontal, 22)
-                            .padding(.vertical, 12)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 10)
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(.white)
@@ -170,24 +179,25 @@ private struct HeroPage: View {
                     .buttonBorderShape(.capsule)
 
                     Button { app.selectedTitle = item } label: {
-                        Image(systemName: "info")
-                            .font(.subheadline.weight(.semibold))
-                            .frame(width: 44, height: 44)
+                        Label("Detalhes", systemImage: "info.circle")
+                            .font(.subheadline.weight(.medium))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 10)
                     }
-                    .buttonStyle(.glass)
-                    .buttonBorderShape(.circle)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.white)
                     .accessibilityLabel("Detalhes de \(item.name)")
                 }
                 .padding(.top, 2)
             }
-            .padding(.horizontal, 20)
-            .padding(.bottom, 26)
+            .padding(.leading, 20)
+            .padding(.trailing, size.width * 0.42)
+            .padding(.bottom, 24)
             .frame(width: size.width, height: size.height, alignment: .bottomLeading)
         }
         .frame(width: size.width, height: size.height)
         .clipShape(Rectangle())
         .contentShape(Rectangle())
-        .onTapGesture { app.selectedTitle = item }
         .accessibilityElement(children: .contain)
     }
 }

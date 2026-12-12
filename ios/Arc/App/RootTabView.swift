@@ -22,7 +22,7 @@ struct RootTabView: View {
         }
         .environment(\.mediaNamespace, mediaNamespace)
         .environment(\.locale, Locale(identifier: app.preferences.interfaceLanguage))
-        .tint(.white)
+        .tint(Theme.accent)
         .sensoryFeedback(.selection, trigger: app.selection)
         .sheet(item: $app.selectedTitle, onDismiss: app.titleDismissed) { media in
             NavigationStack { TitleScreen(media: media) }

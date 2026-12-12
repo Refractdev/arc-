@@ -27,6 +27,9 @@ final class AddonStore: ObservableObject {
     private var didLoad = false
     private var streamCache: [String: (date: Date, items: [StreamSource])] = [:]
     private var railGeneration = 0
+    private var streamTasks: [String: Task<[StreamSource], Never>] = [:]
+    private var streamObservers: [String: [UUID: @MainActor ([StreamSource]) -> Void]] = [:]
+    private var streamPartials: [String: [StreamSource]] = [:]
     func configure(_ context: ModelContext) { self.context = context }
     func loadIfNeeded() async { if !didLoad { await load() } }
     func load() async {
@@ -93,7 +96,7 @@ final class AddonStore: ObservableObject {
         let generation = railGeneration
         let descriptors = addons.filter(\.enabled).flatMap { addon in
             addon.manifest.catalogs.filter { !$0.requiresSearch }.prefix(4).map {
-                CatalogRail(title: "\(addon.manifest.name) · \($0.displayName)", addonURL: addon.transportURL, catalog: $0)
+                CatalogRail(title: $0.displayName, addonURL: addon.transportURL, catalog: $0)
             }
         }
         rails = []
@@ -106,8 +109,13 @@ final class AddonStore: ObservableObject {
                     return (index, row)
                 }
             }
-            var rows: [(Int, CatalogRail)] = []
-            for await row in group { rows.append(row); if generation == railGeneration { rails = rows.sorted { $0.0 < $1.0 }.map(\.1) } }
+            var rows: [Int: CatalogRail] = [:]
+            for await (index, row) in group {
+                rows[index] = row
+                if generation == railGeneration {
+                    rails = rows.keys.sorted().compactMap { rows[$0] }
+                }
+            }
         }
     }
     func install(_ raw: String) async throws {
@@ -158,7 +166,7 @@ final class AddonStore: ObservableObject {
     }
     func prewarm(_ item: MetaPreview, videoID: String) {
         let key = item.type + ":" + videoID
-        guard streamCache[key] == nil else { return }
+        guard streamCache[key] == nil, streamTasks[key] == nil else { return }
         Task { _ = await streams(item, videoID: videoID) }
     }
 
@@ -172,6 +180,26 @@ final class AddonStore: ObservableObject {
             onUpdate?(cached.items)
             return cached.items
         }
+        let observerID = UUID()
+        if let onUpdate { streamObservers[key, default: [:]][observerID] = onUpdate }
+        if let running = streamTasks[key] {
+            onUpdate?(streamPartials[key] ?? [])
+            let result = await running.value
+            if onUpdate != nil { streamObservers[key]?[observerID] = nil }
+            return result
+        }
+        let task = Task { [weak self] in
+            guard let self else { return [] }
+            return await self.resolveStreams(item, videoID: videoID, key: key)
+        }
+        streamTasks[key] = task
+        let result = await task.value
+        streamTasks[key] = nil
+        if onUpdate != nil { streamObservers[key]?[observerID] = nil }
+        return result
+    }
+
+    private func resolveStreams(_ item: MetaPreview, videoID: String, key: String) async -> [StreamSource] {
         let providers = addons(withResource: "stream")
         let result = await withTaskGroup(of: [StreamSource].self) { group in
             for addon in providers {
@@ -187,12 +215,19 @@ final class AddonStore: ObservableObject {
                 collected += sources
                 var partialSeen = Set<String>()
                 let partial = collected.filter { partialSeen.insert($0.id).inserted }
-                if !partial.isEmpty { onUpdate?(partial) }
+                if !partial.isEmpty {
+                    streamPartials[key] = partial
+                    if let observers = streamObservers[key]?.values {
+                        for observer in observers { observer(partial) }
+                    }
+                }
             }
             var seen = Set<String>()
             return collected.filter { seen.insert($0.id).inserted }.sorted { $0.playbackKind > $1.playbackKind }
         }
+        streamPartials[key] = result
         if !result.isEmpty { streamCache[key] = (Date(), result) }
+        streamObservers[key] = nil
         return result
     }
     func search(_ query: String, type: String = "all") async -> [MetaPreview] {

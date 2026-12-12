@@ -127,27 +127,36 @@ struct TopTenCard: View {
     var width: CGFloat = 150
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: -18) {
-            Text("\(rank)")
-                .font(.system(size: 92, weight: .heavy))
-                .foregroundStyle(
-                    LinearGradient(colors: [.white, .white.opacity(0.5)], startPoint: .top, endPoint: .bottom)
-                )
-                .shadow(color: .black.opacity(0.85), radius: 2)
-                .frame(width: 62, height: 108, alignment: .bottomTrailing)
-
+        ZStack(alignment: .topLeading) {
             AsyncPoster(url: posterURL, width: width * 3)
-                .aspectRatio(2 / 3, contentMode: .fit)
                 .frame(width: width, height: width * 1.5)
                 .clipShape(RoundedRectangle(cornerRadius: Theme.radiusMedium, style: .continuous))
+                .overlay(
+                    LinearGradient(colors: [.black.opacity(0.18), .clear, .black.opacity(0.78)], startPoint: .top, endPoint: .bottom)
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.radiusMedium, style: .continuous))
+                )
                 .overlay(
                     RoundedRectangle(cornerRadius: Theme.radiusMedium, style: .continuous)
                         .stroke(Color.white.opacity(0.08), lineWidth: 1)
                 )
-                .shadow(color: .black.opacity(0.5), radius: 14, y: 8)
+            Text("\(rank)")
+                .font(.system(size: 25, weight: .black, design: .rounded))
+                .foregroundStyle(.white)
+                .shadow(color: .black.opacity(0.8), radius: 5, y: 2)
+                .padding(10)
+            VStack(alignment: .leading, spacing: 4) {
+                Spacer()
+                Text(title)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+            }
+            .padding(10)
+            .frame(width: width, height: width * 1.5, alignment: .bottomLeading)
         }
-        .frame(height: width * 1.5, alignment: .bottomLeading)
-        .accessibilityElement(children: .combine)
+        .frame(width: width, height: width * 1.5)
+        .shadow(color: .black.opacity(0.42), radius: 12, y: 7)
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel("Número \(rank), \(title)")
     }
 }

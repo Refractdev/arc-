@@ -151,7 +151,7 @@ struct GenreShowcase: Identifiable {
         ("Drama", "Drama", "theatermasks.fill"),
         ("Family", "Família", "figure.2.and.child.holdinghands"),
         ("Fantasy", "Fantasia", "crown.fill"),
-        ("Horror", "Terror", "moon.stars.fill"),
+        ("Horror", "Terror", "moon.fill"),
         ("Mystery", "Mistério", "magnifyingglass"),
         ("Romance", "Romance", "heart.fill"),
         ("Science Fiction", "Ficção científica", "atom"),
@@ -162,12 +162,15 @@ struct GenreShowcase: Identifiable {
 
     static func build(from rails: [CatalogRail]) -> [GenreShowcase] {
         let all = rails.flatMap(\.items)
-        return catalogue.map { english, portuguese, symbol in
-            let match = all.first { item in
+        var usedPosters = Set<String>()
+        return catalogue.compactMap { english, portuguese, symbol in
+            guard let match = all.first(where: { item in
                 (item.genres ?? []).contains { $0.localizedCaseInsensitiveCompare(english) == .orderedSame }
                     && item.posterURL != nil
-            }
-            return GenreShowcase(english: english, portuguese: portuguese, symbol: symbol, posterURL: match?.posterURL)
+                    && !usedPosters.contains(item.key)
+            }), let posterURL = match.posterURL else { return nil }
+            usedPosters.insert(match.key)
+            return GenreShowcase(english: english, portuguese: portuguese, symbol: symbol, posterURL: posterURL)
         }
     }
 }

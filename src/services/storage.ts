@@ -16,6 +16,7 @@ const STORE_CACHE = 'catalogCache';
 const STORE_SETTINGS = 'settings';
 
 export const CINEMETA_URL = 'https://v3-cinemeta.strem.io';
+export const COTONET_MANIFEST_URL = 'https://cotonetnet-cotonet.hf.space/manifest.json';
 export const FENIXFLIX_MANIFEST_URL = 'https://fenixflix.fenixhub.online/qualities=4k,1080p,720p,sd%7Caudio=dublado,legendado%7Ccatalogs=populares_movie,populares_series,sazonal_movie,episodios_novos%7Cfallback=1/manifest.json';
 export const FROSTSTREAM_MANIFEST_URL = 'https://froststream.cc/manifest.json';
 
@@ -29,6 +30,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   videoFit: 'contain',
   defaultPlaybackSpeed: 1,
   audioLanguage: 'all',
+  subtitleLanguage: 'pt',
   torrentioLanguage: 'all',
   debridProvider: 'none',
   debridApiKey: '',
@@ -81,6 +83,22 @@ export const DEFAULT_ADDONS: AddonManifest[] = [
     catalogs: [],
     enabled: true,
     isOfficial: false,
+  },
+  {
+    id: 'org.cotonet.addon',
+    name: 'Cotonet',
+    version: '7.4.0',
+    description: 'Filmes e séries em português de Portugal.',
+    transportUrl: COTONET_MANIFEST_URL,
+    resources: ['catalog', 'meta', 'stream'],
+    types: ['movie', 'series'],
+    catalogs: [
+      { type: 'movie', id: 'cotonet_recentes', name: 'Cotonet — Mais Recentes' },
+      { type: 'movie', id: 'cotonet_todos', name: 'Cotonet — Todos', extraSupported: ['search', 'genre'] },
+      { type: 'series', id: 'cotonet_series_recentes', name: 'Cotonet Séries — Mais Recentes' },
+      { type: 'series', id: 'cotonet_series_todas', name: 'Cotonet Séries — Todas', extraSupported: ['search', 'genre'] },
+    ],
+    enabled: true,
   },
   {
     id: 'com.fenixflix',
@@ -338,6 +356,11 @@ export async function getAddons(): Promise<AddonManifest[]> {
             const disabled = { ...unauthenticatedFrost, enabled: false };
             await saveAddon(disabled);
             addons = addons.map((a) => a.id === disabled.id ? disabled : a);
+          }
+          const hasCotonet = addons.some((a) => a.id === 'org.cotonet.addon' || a.transportUrl.includes('cotonetnet-cotonet.hf.space'));
+          if (!hasCotonet) {
+            const cotonet = DEFAULT_ADDONS.find((a) => a.id === 'org.cotonet.addon');
+            if (cotonet) { await saveAddon(cotonet); addons.push(cotonet); }
           }
           const hasFrostStream = addons.some((a) => a.id === 'com.froststream');
           if (!hasFrostStream) {
