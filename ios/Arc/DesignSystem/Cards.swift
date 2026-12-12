@@ -96,6 +96,7 @@ struct LandscapeCard: View {
 }
 
 struct EpisodeCard: View {
+    @Environment(\.dynamicTypeSize) private var dynamicType
     var season: Int
     var episode: Int
     let title: String
@@ -106,7 +107,8 @@ struct EpisodeCard: View {
     var imageURL: URL? = nil
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
+        let layout = dynamicType.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+        layout {
             AsyncPoster(url: imageURL, symbol: symbol)
                 .frame(width: 132, height: 74)
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -199,6 +201,7 @@ struct CastCircle: View {
 }
 
 struct GenreTile: View {
+    @Environment(\.dynamicTypeSize) private var dynamicType
     let name: String
     var symbol: String = "sparkles"
     var tint: Color = Theme.accent
@@ -223,7 +226,7 @@ struct GenreTile: View {
                 .foregroundStyle(Theme.textPrimary)
                 .padding(12)
         }
-        .aspectRatio(1.6, contentMode: .fit)
+        .frame(minHeight: dynamicType.isAccessibilitySize ? 180 : 100)
         .clipShape(RoundedRectangle(cornerRadius: Theme.radiusMedium, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: Theme.radiusMedium, style: .continuous)

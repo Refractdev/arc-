@@ -28,14 +28,14 @@ final class ArcTests: XCTestCase {
         XCTAssertTrue(ArcBackup.hasCredential("https://torrentio.strem.fun/realdebrid=secret/manifest.json"))
     }
     @MainActor func testImportKeepsNewestAndDoesNotDuplicate() throws {
-        let container = try ModelContainer(for: LibraryItem.self, ProgressEntry.self, HistoryEntry.self, AddonRecord.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let container = try ModelContainer(for: Arc.LibraryItem.self, ProgressEntry.self, HistoryEntry.self, AddonRecord.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
         let app = AppStore(); app.configure(container.mainContext)
         let row: [String: Any] = ["mediaId":"tt1", "mediaType":"movie", "title":"Test", "savedAt":1000, "favorite":true]
         let json: [String: Any] = ["format":"arc-backup", "version":1, "library":[row], "history":[], "addons":[], "settings":[:]]
         let backup = try ArcBackup(data: JSONSerialization.data(withJSONObject: json))
         try backup.apply(container: container, app: app); try backup.apply(container: container, app: app)
         let reader = ModelContext(container)
-        let values = try reader.fetch(FetchDescriptor<LibraryItem>())
+        let values = try reader.fetch(FetchDescriptor<Arc.LibraryItem>())
         XCTAssertEqual(values.count, 1); XCTAssertTrue(values[0].favorite)
     }
     func testUniverseCatalogMigrated() { XCTAssertEqual(Universe.all.count, 19); XCTAssertGreaterThan(Universe.all.flatMap(\.items).count, 180) }

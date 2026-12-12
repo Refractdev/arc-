@@ -66,8 +66,10 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         speed = Float(preferences.defaultPlaybackSpeed); fill = preferences.videoFit == "cover"
         sources = await addons.streams(request.media, videoID: request.videoID)
         guard !Task.isCancelled else { return }
+        position = 0; duration = 0; selectedSource = nil; cues = []; subtitleText = ""
         let preferred = sources.first { $0.playableURL != nil && (preferences.defaultQuality == "Auto" || ($0.displayName + ($0.name ?? "")).localizedCaseInsensitiveContains(preferences.defaultQuality)) }
         if let first = preferred ?? sources.first(where: { $0.playableURL != nil }) { select(first, preferences: preferences) }
+        else if !preferences.streamingServerUrl.isEmpty, let torrent = sources.first(where: { $0.infoHash != nil }) { select(torrent, preferences: preferences) }
         else { loading = false; error = sources.isEmpty ? "Nenhuma fonte disponível. Adiciona ou configura um addon nas Definições." : "Estas fontes precisam de um servidor Stremio ou de uma ligação HLS/MP4. AVPlayer não abre magnet ou MKV diretamente." }
         externalSubtitles = sources.flatMap { $0.subtitles ?? [] }
         for addon in addons.addons(withResource: "subtitles") {
@@ -126,7 +128,11 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
             } catch { if !Task.isCancelled { self.error = "Não foi possível carregar as legendas." } }
         }
     }
-    func toggle() { playing ? player.pause() : player.playImmediately(atRate: speed); onTransport?(position, !playing, speed) }
+    func toggle() {
+        let shouldPlay = !playing
+        if shouldPlay { player.playImmediately(atRate: speed) } else { player.pause() }
+        onTransport?(position, shouldPlay, speed)
+    }
     func seek(_ value: Double, notify: Bool = true) {
         let target = max(0, duration > 0 ? min(value, duration) : value)
         player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)

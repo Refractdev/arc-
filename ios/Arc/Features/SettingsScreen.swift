@@ -44,6 +44,11 @@ struct SettingsScreen: View {
                         }
                     }.swipeActions { Button("Remover", role: .destructive) { addons.remove(addon.id) } }
                 }
+                ForEach(addons.unavailableURLs, id: \.self) { url in
+                    Label(URL(string: url)?.host ?? "Addon", systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.secondary)
+                        .swipeActions { Button("Remover", role: .destructive) { addons.remove(url) } }
+                }
                 TextField("https://addon/manifest.json", text: $addonURL).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
                 Button { Task { await install() } } label: { if installing { ProgressView() } else { Label("Adicionar addon", systemImage: "plus") } }.disabled(installing || addonURL.isEmpty)
                 Button("Atualizar addons") { Task { await addons.load() } }.disabled(addons.isLoading)

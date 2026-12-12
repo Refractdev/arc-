@@ -81,10 +81,10 @@ struct ArcBackup {
         var merged = (try JSONSerialization.jsonObject(with: JSONEncoder().encode(app.preferences))) as! [String: Any]
         for (key, value) in settings where merged[key] != nil && key != "streamingServerUrl" { merged[key] = value }
         if let preferences = try? JSONDecoder().decode(Preferences.self, from: JSONSerialization.data(withJSONObject: merged)) { app.preferences = preferences }
-        app.reload()
+        app.configure(ModelContext(container))
     }
     static func hasCredential(_ url: String) -> Bool {
-        let lower = url.lowercased()
+        let lower = (url.removingPercentEncoding ?? url).lowercased()
         return ["realdebrid=", "torbox=", "alldebrid=", "premiumize=", "apikey=", "api_key=", "token=", "password="].contains { lower.contains($0) }
     }
 }

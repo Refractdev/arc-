@@ -15,11 +15,12 @@ struct PlayerScreen: View {
     @State private var panel: PlayerPanel?
     @State private var hideTask: Task<Void, Never>?
     @State private var current: PlaybackRequest?
+    @State private var resolvedMedia: MetaPreview?
     @State private var scrub = 0.0
     @State private var scrubbing = false
     @State private var lastSaved = -10
     @State private var previousSpeed: Float = 1
-    private var active: PlaybackRequest { current ?? request }
+    private var active: PlaybackRequest { current ?? PlaybackRequest(media: resolvedMedia ?? request.media, episode: request.episode) }
     var body: some View {
         GeometryReader { geometry in
             ZStack {
@@ -73,7 +74,11 @@ struct PlayerScreen: View {
         .task(id: active.videoID) { await prepare() }
         .onChange(of: panel) { _, value in if value == nil { scheduleHide() } else { hideTask?.cancel() } }
         .onChange(of: scenePhase) { _, phase in if phase != .active { app.recordPlayback(active, position: engine.position, duration: engine.duration) } }
-        .onDisappear { hideTask?.cancel(); room.onPlayback = nil; engine.stop() }
+        .onDisappear {
+            hideTask?.cancel()
+            if room.isHost { room.broadcastPlayback(position: engine.position, playing: false, rate: engine.speed, videoID: active.videoID) }
+            room.onPlayback = nil; engine.stop()
+        }
     }
     private var topBar: some View {
         HStack(spacing: 12) {
@@ -133,7 +138,11 @@ struct PlayerScreen: View {
     private func panelTitle(_ value: PlayerPanel) -> String { switch value { case .sources: "Fontes"; case .tracks: "Áudio e legendas"; case .episodes: "Episódios"; case .speed: "Velocidade" } }
     private func prepare() async {
         let detailed = await addons.detail(active.media)
-        if current == nil && detailed.videos != nil { current = PlaybackRequest(media: detailed, episode: request.episode ?? detailed.videos?.first(where: { ($0.season ?? 0) > 0 })) }
+        resolvedMedia = detailed
+        if current == nil, request.episode == nil, let first = detailed.videos?.first(where: { ($0.season ?? 0) > 0 }) {
+            current = PlaybackRequest(media: detailed, episode: first)
+            return
+        }
         let entry = app.progress.first { $0.key == active.media.key + ":" + active.videoID }
         engine.onTick = { position, duration in
             if Int(position) - lastSaved >= 5 || Int(position) < lastSaved { lastSaved = Int(position); app.recordPlayback(active, position: position, duration: duration) }
@@ -141,7 +150,10 @@ struct PlayerScreen: View {
         }
         engine.onTransport = { position, playing, speed in if room.isHost { room.broadcastPlayback(position: position, playing: playing, rate: speed, videoID: active.videoID) } }
         room.onPlayback = { state in
-            guard state.videoID == active.videoID else { return }
+            guard state.videoID == active.videoID else {
+                if !room.isHost, let episode = active.media.videos?.first(where: { $0.id == state.videoID }) { switchEpisode(episode) }
+                return
+            }
             let elapsed = state.playing ? max(0, min(5, Date().timeIntervalSince1970 - state.sentAt)) * Double(state.rate) : 0
             engine.sync(position: state.position + elapsed + room.offset, playing: state.playing, rate: state.rate)
         }

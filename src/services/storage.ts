@@ -594,16 +594,23 @@ export async function exportArcBackup(): Promise<void> {
     request.onerror = () => reject(request.error);
   });
   const [library, history, addons, rows] = await Promise.all(stores.map(readAll));
-  const settings = { ...DEFAULT_SETTINGS, ...(rows.find(row => row.key === 'app_settings')?.settings ?? {}) };
-  delete (settings as Partial<AppSettings>).debridApiKey;
-  settings.streamingServerUrl = '';
+  const current = { ...DEFAULT_SETTINGS, ...(rows.find(row => row.key === 'app_settings')?.settings ?? {}) };
+  const settings = Object.fromEntries(Object.keys(DEFAULT_SETTINGS)
+    .filter(key => key !== 'debridApiKey')
+    .map(key => [key, key === 'streamingServerUrl' ? '' : current[key]]));
   const portableAddons = addons.map((addon: AddonManifest) => {
     let transportUrl = addon.transportUrl;
-    const sensitive = /(?:realdebrid|torbox|alldebrid|premiumize|api_?key|token|password)=/i.test(decodeURIComponent(transportUrl));
-    if (sensitive) {
-      if (new URL(transportUrl).hostname === 'torrentio.strem.fun') transportUrl = 'https://torrentio.strem.fun/manifest.json';
-      else return null;
-    }
+    try {
+      const parsed = new URL(transportUrl);
+      if (parsed.username || parsed.password || !['https:', 'http:'].includes(parsed.protocol)) return null;
+      let decoded = transportUrl;
+      try { decoded = decodeURIComponent(transportUrl); } catch { /* Treat malformed URLs conservatively. */ }
+      const sensitive = /(?:realdebrid|torbox|alldebrid|premiumize|api_?key|token|password)=/i.test(decoded);
+      if (sensitive) {
+        if (parsed.hostname === 'torrentio.strem.fun') transportUrl = 'https://torrentio.strem.fun/manifest.json';
+        else return null;
+      }
+    } catch { return null; }
     // A manifest may contain account-specific URLs in its metadata. Export only what import needs.
     return { transportUrl, enabled: addon.enabled };
   }).filter(Boolean);

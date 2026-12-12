@@ -89,7 +89,7 @@ struct SectionHeader: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(title)
+            Text(LocalizedStringKey(title))
                 .font(.title3.weight(.bold))
                 .tracking(-0.3)
                 .foregroundStyle(Theme.textPrimary)

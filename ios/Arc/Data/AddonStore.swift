@@ -22,6 +22,7 @@ final class AddonStore: ObservableObject {
     @Published var rails: [CatalogRail] = []
     @Published var isLoading = false
     @Published var lastError: String?
+    @Published var unavailableURLs: [String] = []
     private var context: ModelContext?
     private var didLoad = false
     func configure(_ context: ModelContext) { self.context = context }
@@ -55,6 +56,7 @@ final class AddonStore: ObservableObject {
             }
             try context.save()
             let failed = urls.filter { results[$0] == nil }
+            unavailableURLs = records.filter { record in !addons.contains { $0.id == record.transportURL } }.map(\.transportURL)
             if !failed.isEmpty { lastError = "\(failed.count) addon(s) indisponíveis. Os restantes continuam disponíveis." }
             await loadRails()
         } catch { lastError = error.localizedDescription }
@@ -104,7 +106,7 @@ final class AddonStore: ObservableObject {
             guard let context else { return }
             let records = try context.fetch(FetchDescriptor<AddonRecord>())
             for record in records where record.transportURL == id { context.delete(record) }
-            try context.save(); addons.removeAll { $0.id == id }; rails.removeAll { $0.addonURL.absoluteString == id }
+            try context.save(); unavailableURLs.removeAll { $0 == id }; addons.removeAll { $0.id == id }; rails.removeAll { $0.addonURL.absoluteString == id }
         } catch { lastError = error.localizedDescription }
     }
     func addons(withResource resource: String) -> [LoadedAddon] {
