@@ -249,7 +249,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
                 if let preferred = preferences?.audioLanguage, preferred != "all",
                    let audioGroup, let option = audioGroup.options.first(where: { $0.locale?.language.languageCode?.identifier == preferred }) {
                     item.select(option, in: audioGroup)
-                    selectedAudio = option.name
+                    selectedAudio = option.displayName
                 }
                 if let subtitleGroup, let preferred = preferences?.subtitleLanguage, preferred != "off",
                    let option = subtitleGroup.options.first(where: { $0.locale?.language.languageCode?.identifier == preferred }) {
@@ -480,7 +480,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
                         )
                     }
                 }
-                duration = Double(vlc.media.length.intValue) / 1000
+                duration = Double(vlc.media?.length.intValue ?? 0) / 1000
             case .paused:
                 playing = false
                 loading = false
@@ -503,7 +503,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     nonisolated func mediaPlayerTimeChanged(_ aNotification: Notification) {
         Task { @MainActor in
             guard backend == .vlc else { return }
-            update(position: Double(vlc.time.intValue) / 1000, duration: Double(vlc.media.length.intValue) / 1000)
+            update(position: Double(vlc.time.intValue) / 1000, duration: Double(vlc.media?.length.intValue ?? 0) / 1000)
             torrentPeers = TorrentStreamer.shared.peers
             torrentRate = TorrentStreamer.shared.downloadRate
         }

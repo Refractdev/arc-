@@ -13,7 +13,7 @@ enum ArtworkCache {
         return URLSession(configuration: c)
     }()
     static func image(_ url: URL, width: CGFloat = 1600) async throws -> UIImage {
-        let key = url.absoluteString + "#\(Int(width))" as NSString
+        let key = (url.absoluteString + "#\(Int(width))") as NSString
         if let image = images.object(forKey: key) { return image }
         let (data, response) = try await session.data(from: url)
         guard (response as? HTTPURLResponse)?.statusCode == 200, let image = UIImage(data: data) else { throw AddonError.unavailable }

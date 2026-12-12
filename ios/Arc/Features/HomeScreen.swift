@@ -82,6 +82,7 @@ struct HomeFeed {
     var becauseTitle: String?
     var because: [MetaPreview] = []
 
+    @MainActor
     init(rails source: [CatalogRail], app: AppStore) {
         var seen = Set<String>()
         let all = source.flatMap(\.items).filter { seen.insert($0.key).inserted }

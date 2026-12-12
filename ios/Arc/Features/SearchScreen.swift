@@ -123,6 +123,7 @@ struct SearchMemory: Identifiable {
     let posterURL: URL?
     let subtitle: String?
 
+    @MainActor
     static func build(queries: [String], rails: [CatalogRail], app: AppStore) -> [SearchMemory] {
         let all = rails.flatMap(\.items)
         return queries.prefix(10).map { text in
