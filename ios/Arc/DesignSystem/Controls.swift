@@ -42,20 +42,11 @@ struct Chip: View {
     var action: () -> Void = {}
 
     var body: some View {
-        Button(action: action) {
-            Text(title)
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(isSelected ? Color.black : Theme.textPrimary)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background(
-                    Capsule().fill(isSelected ? Color.white : Color.white.opacity(0.08))
-                )
-                .overlay(
-                    Capsule().stroke(Color.white.opacity(isSelected ? 0 : 0.10), lineWidth: 1)
-                )
-        }
-        .buttonStyle(.plain)
+        Button(title, action: action)
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
+            .tint(isSelected ? Theme.accent : .gray)
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
@@ -66,18 +57,13 @@ struct PrimaryPill: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 8) {
-                Image(systemName: systemImage)
-                    .font(.headline)
-                Text(title)
-                    .font(.headline)
-            }
-            .foregroundStyle(Color.black)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 14)
-            .background(Color.white, in: Capsule())
+            Label(title, systemImage: systemImage).font(.headline).frame(maxWidth: .infinity)
         }
-        .buttonStyle(PressableCardStyle(scale: 0.98))
+        .buttonStyle(.borderedProminent)
+        .buttonBorderShape(.capsule)
+        .controlSize(.large)
+        .tint(.white)
+        .foregroundStyle(.black)
     }
 }
 

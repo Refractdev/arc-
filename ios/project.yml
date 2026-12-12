@@ -4,6 +4,8 @@ options:
   deploymentTarget:
     iOS: "26.0"
   createIntermediateGroups: true
+  developmentLanguage: pt
+  knownRegions: [pt, en]
   groupSortPosition: top
 settings:
   base:
@@ -41,6 +43,8 @@ targets:
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/arc.app/arc"
+        BUNDLE_LOADER: "$(TEST_HOST)"
   ArcUITests:
     type: bundle.ui-testing
     platform: iOS

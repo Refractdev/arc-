@@ -3,12 +3,14 @@ import SwiftUI
 struct MediaCard: View {
     @EnvironmentObject private var app: AppStore
     let item: MetaPreview
+    @State private var sourceID = UUID()
     var width: CGFloat = 140
     var body: some View {
-        Button { app.selectedTitle = item } label: {
+        Button { app.presentTitle(item, source: sourceID) } label: {
             PosterCard(title: item.name, subtitle: item.subtitle, imageURL: item.posterURL, width: width)
         }
         .buttonStyle(.pressableCard)
+        .modifier(MediaZoomSource(sourceID: sourceID))
         .contextMenu {
             Button(app.isSaved(item) ? "Remover da lista" : "Adicionar à lista", systemImage: app.isSaved(item) ? "bookmark.slash" : "bookmark") { app.toggleSave(item) }
             Button("Reproduzir", systemImage: "play") { app.startPlayback(PlaybackRequest(media: item)) }
@@ -110,17 +112,45 @@ struct LoadingCatalog: View {
 struct GridMediaCard: View {
     @EnvironmentObject private var app: AppStore
     let item: MetaPreview
+    @State private var sourceID = UUID()
     var body: some View {
-        Button { app.selectedTitle = item } label: {
+        Button { app.presentTitle(item, source: sourceID) } label: {
             VStack(alignment: .leading, spacing: 8) {
                 AsyncPoster(url: item.posterURL).aspectRatio(2 / 3, contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: 12))
                 Text(item.name).font(.subheadline.weight(.semibold)).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
                 Text(item.subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(2)
             }.foregroundStyle(.primary)
         }.buttonStyle(.pressableCard)
+        .modifier(MediaZoomSource(sourceID: sourceID))
         .contextMenu {
             Button(app.isSaved(item) ? "Remover da lista" : "Guardar", systemImage: "bookmark") { app.toggleSave(item) }
             ShareLink(item: item.shareURL)
         }
+    }
+}
+
+private struct MediaNamespaceKey: EnvironmentKey { static let defaultValue: Namespace.ID? = nil }
+extension EnvironmentValues {
+    var mediaNamespace: Namespace.ID? {
+        get { self[MediaNamespaceKey.self] }
+        set { self[MediaNamespaceKey.self] = newValue }
+    }
+}
+struct MediaZoomSource: ViewModifier {
+    let sourceID: UUID
+    @Environment(\.mediaNamespace) private var namespace
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ViewBuilder func body(content: Content) -> some View {
+        if let namespace, !reduceMotion { content.matchedTransitionSource(id: sourceID, in: namespace) }
+        else { content }
+    }
+}
+struct MediaZoomDestination: ViewModifier {
+    let sourceID: UUID?
+    let namespace: Namespace.ID
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ViewBuilder func body(content: Content) -> some View {
+        if let sourceID, !reduceMotion { content.navigationTransition(.zoom(sourceID: sourceID, in: namespace)) }
+        else { content }
     }
 }

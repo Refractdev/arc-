@@ -16,6 +16,9 @@ struct SettingsScreen: View {
     @State private var apiKey = ""
     var body: some View {
         Form {
+            Section("Geral") {
+                Picker("Idioma da app", selection: $app.preferences.interfaceLanguage) { Text("Português").tag("pt"); Text("English").tag("en") }
+            }
             Section("Reprodução") {
                 Picker("Qualidade", selection: $app.preferences.defaultQuality) { ForEach(["Auto", "4K", "1080p", "720p"], id: \.self) { Text($0) } }
                 Toggle("Reproduzir episódio seguinte", isOn: $app.preferences.autoPlayNext)

@@ -8,10 +8,10 @@ enum AppTab: String, CaseIterable, Hashable {
     var symbol: String {
         switch self { case .home: "house.fill"; case .cinema: "film.fill"; case .search: "magnifyingglass"; case .library: "bookmark.fill" }
     }
-    var phase: Int { 0 }
 }
 struct RootTabView: View {
     @EnvironmentObject private var app: AppStore
+    @Namespace private var mediaNamespace
     @EnvironmentObject private var room: CinemaSession
     var body: some View {
         TabView(selection: $app.selection) {
@@ -20,10 +20,13 @@ struct RootTabView: View {
             Tab("Pesquisar", systemImage: "magnifyingglass", value: AppTab.search) { NavigationStack { SearchScreen() } }
             Tab("Lista", systemImage: "bookmark.fill", value: AppTab.library) { NavigationStack { LibraryScreen() } }
         }
+        .environment(\.mediaNamespace, mediaNamespace)
+        .environment(\.locale, Locale(identifier: app.preferences.interfaceLanguage))
         .tint(Theme.accent)
         .sensoryFeedback(.selection, trigger: app.selection)
         .sheet(item: $app.selectedTitle, onDismiss: app.titleDismissed) { media in
             NavigationStack { TitleScreen(media: media) }
+                .modifier(MediaZoomDestination(sourceID: app.titleSource, namespace: mediaNamespace))
                 .presentationDetents([.large]).presentationDragIndicator(.visible)
         }
         .fullScreenCover(item: $app.playback) { request in PlayerScreen(request: request) }

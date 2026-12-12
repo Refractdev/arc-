@@ -107,7 +107,7 @@ struct KitCatalogScreen: View {
             }
             .padding(20)
         }
-        .frame(height: 340)
+        .frame(minHeight: 340)
         .clipShape(RoundedRectangle(cornerRadius: Theme.radiusLarge, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: Theme.radiusLarge, style: .continuous)
@@ -118,14 +118,14 @@ struct KitCatalogScreen: View {
 
     private var cards: some View {
         VStack(alignment: .leading, spacing: 24) {
-            Rail(title: "Cartazes 2:3", actionTitle: "Ver tudo") {
+            Rail(title: "Cartazes 2:3", actionTitle: "Ver tudo", action: { showToast("Estas são as variantes disponíveis no kit.") }) {
                 PosterCard(title: "Severance", subtitle: "2022 · ★ 8,7", badge: "4K", symbol: "person.crop.rectangle.stack")
                 PosterCard(title: "Arcane", subtitle: "2021 · ★ 9,0", symbol: "wand.and.stars")
                 PosterCard(title: "Shogun", subtitle: "2024 · ★ 8,6", badge: "NOVO", symbol: "torii.gate")
                 PosterCard(title: "The Bear", subtitle: "2022 · ★ 8,6", symbol: "fork.knife")
             }
 
-            Rail(title: "Continuar a ver", actionTitle: "Ver tudo") {
+            Rail(title: "Continuar a ver", actionTitle: "Ver tudo", action: { showToast("Estas são as variantes disponíveis no kit.") }) {
                 LandscapeCard(title: "Dune: Parte Dois", subtitle: "Restam 1h12", progress: 0.46)
                 LandscapeCard(title: "Severance", subtitle: "T2 E3 · Restam 28 min", progress: 0.72)
             }

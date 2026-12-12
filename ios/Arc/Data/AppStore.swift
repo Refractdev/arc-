@@ -26,6 +26,7 @@ struct Preferences: Codable, Equatable {
 final class AppStore: ObservableObject {
     @Published var selection: AppTab = .home
     @Published var selectedTitle: MetaPreview?
+    var titleSource: UUID?
     @Published var playback: PlaybackRequest?
     var pendingPlayback: PlaybackRequest?
     @Published var roomTitle: MetaPreview?
@@ -44,6 +45,7 @@ final class AppStore: ObservableObject {
     init() {
         preferences = UserDefaults.standard.data(forKey: "arc.preferences").flatMap { try? JSONDecoder().decode(Preferences.self, from: $0) } ?? Preferences()
     }
+    func presentTitle(_ item: MetaPreview, source: UUID) { titleSource = source; selectedTitle = item }
     func startPlayback(_ request: PlaybackRequest) {
         if selectedTitle != nil { pendingPlayback = request; selectedTitle = nil }
         else { playback = request }
