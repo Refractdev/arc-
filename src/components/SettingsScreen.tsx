@@ -18,7 +18,6 @@ import {
   Maximize2,
   Palette,
   Type,
-  Sparkles,
   Check,
   AlertCircle,
   Share,
@@ -346,7 +345,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             <div className="min-h-[44px] px-4 py-2 flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 <IconBadge bg="var(--color-accent)">
-                  <Sparkles className="w-4 h-4" />
+                  <Play className="w-4 h-4" />
                 </IconBadge>
                 <span className="type-body truncate">{t(settings.interfaceLanguage, 'Default Quality')}</span>
               </div>

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUpRight, Check, Clapperboard, Copy, DoorOpen, Film, Link2, MessageCircle, Popcorn, RefreshCw, Search, Send, Sparkles, Ticket, Users } from 'lucide-react';
+import { ArrowUpRight, Check, Clapperboard, Copy, DoorOpen, Film, Link2, MessageCircle, Popcorn, RefreshCw, Search, Send, Ticket, Users } from 'lucide-react';
 import type { MediaItem } from '../types';
 import { t, type InterfaceLanguage } from '../services/i18n';
 import { MediaImage } from './MediaImage';
@@ -223,7 +223,7 @@ export const CinemaRoomScreen: React.FC<CinemaRoomScreenProps> = ({ language, it
               <button className="arc-cinema-primary" type="button" onClick={() => void prepare()} disabled={busy || !currentItem}><Clapperboard size={17} />{language === 'pt' ? 'Abrir leitor' : 'Open player'}</button>
             </section>
             <section className="arc-cinema-card arc-cinema-controls-card">
-              <div className="arc-cinema-section-title"><Sparkles size={17} /><h2>{copy.reactions}</h2></div>
+              <div className="arc-cinema-section-title"><MessageCircle size={17} /><h2>{copy.reactions}</h2></div>
               <div className="arc-cinema-reactions">{['❤️', '😂', '😮', '😭', '👏', '🔥'].map((emoji) => <button key={emoji} type="button" onClick={() => react(emoji)} aria-label={`${copy.reactions} ${emoji}`}>{emoji}</button>)}</div>
               <form className="arc-cinema-whisper" onSubmit={(event) => void sendWhisper(event)}><MessageCircle size={16} /><input value={whisperText} maxLength={120} onChange={(event) => setWhisperText(event.target.value)} placeholder={copy.whisperPlaceholder} /><button type="submit" aria-label={copy.send} disabled={!whisperText.trim()}><Send size={16} /></button></form>
               <div className="arc-cinema-control-row"><label><Popcorn size={16} />{copy.intermission}</label><button type="button" onClick={() => void guarded(() => cinema.startIntermission(180))}>{copy.popcorn}</button></div>
