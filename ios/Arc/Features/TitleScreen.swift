@@ -7,43 +7,17 @@ struct TitleScreen: View {
     @EnvironmentObject private var addons: AddonStore
     @Environment(\.dismiss) private var dismiss
     @State private var detail: MetaPreview?
-    @State private var section = "episodes"
     @State private var season = 1
     @State private var expanded = false
-    @State private var trailerPlaying = false
+    @State private var selectedTrailer: String?
     @State private var trailerUnavailable = false
+    @State private var castCredits: [SeriesCredits.Credit] = []
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var item: MetaPreview { detail ?? media }
     private var seasons: [Int] { Array(Set((item.videos ?? []).compactMap(\.season))).filter { $0 > 0 }.sorted() }
     private var episodes: [Episode] {
         (item.videos ?? []).filter { $0.season == season }.sorted { ($0.episode ?? 0) < ($1.episode ?? 0) }
-    }
-    private var trailerID: String? {
-        let trailers = item.trailers ?? []
-        let preferred = trailers.first { ($0.type ?? "").localizedCaseInsensitiveContains("trailer") }
-        return Self.youtubeID((preferred ?? trailers.first)?.source)
-    }
-
-    private static func youtubeID(_ source: String?) -> String? {
-        guard let source, !source.isEmpty else { return nil }
-        if let components = URLComponents(string: source), let host = components.host?.lowercased() {
-            if host == "youtu.be" || host.hasSuffix(".youtu.be") {
-                return components.path.split(separator: "/").first.map(String.init).flatMap(validYouTubeID)
-            }
-            if host.contains("youtube.com") {
-                let path = components.path.split(separator: "/").map(String.init)
-                let candidate = components.queryItems?.first(where: { $0.name == "v" })?.value
-                    ?? (path.firstIndex(of: "embed").flatMap { path.indices.contains($0 + 1) ? path[$0 + 1] : nil })
-                    ?? (path.firstIndex(of: "shorts").flatMap { path.indices.contains($0 + 1) ? path[$0 + 1] : nil })
-                return validYouTubeID(candidate)
-            }
-        }
-        return validYouTubeID(source.trimmingCharacters(in: .whitespacesAndNewlines))
-    }
-
-    private static func validYouTubeID(_ candidate: String?) -> String? {
-        guard let candidate, (6...20).contains(candidate.count), candidate.utf8.allSatisfy({ (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0) || $0 == 45 || $0 == 95 }) else { return nil }
-        return candidate
     }
     private var related: [MetaPreview] {
         var seen = Set<String>()
@@ -58,63 +32,51 @@ struct TitleScreen: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 24) {
                 hero
-                VStack(alignment: .leading, spacing: 16) {
-                    actionButton("Sala", "person.2") {
-                        app.roomTitle = item
-                        app.selection = .cinema
-                        dismiss()
-                    }
-                    if let description = item.description {
-                        Text(description)
-                            .font(.callout)
-                            .foregroundStyle(.white.opacity(0.78))
-                            .lineLimit(expanded ? nil : 4)
-                        Button(expanded ? "Menos" : "Mais") { expanded.toggle() }
-                            .font(.subheadline.weight(.semibold))
-                            .tint(.white)
-                    }
-                    if !item.isSeries {
-                        details
-                    } else {
-                        Picker("Secção", selection: $section) {
-                            Text("Episódios").tag("episodes"); Text("Detalhes").tag("details")
-                        }
-                        .pickerStyle(.segmented)
-                        if section == "episodes" {
-                            episodeList
-                        } else {
-                            details
-                        }
-                    }
-                }
-                .padding(.horizontal, 20)
+                if item.isSeries && !seasons.isEmpty { episodeList }
+                if !item.youtubeTrailerIDs.isEmpty { trailerSection }
 
-                if let trailerID { trailerSection(videoID: trailerID) }
-
-                if let cast = item.cast, !cast.isEmpty {
-                    Rail(title: "Elenco") {
-                        ForEach(cast, id: \.self) { CastCircle(name: $0) }
-                    }
-                }
                 if !related.isEmpty {
                     Rail(title: "Mais como este") {
                         ForEach(related, id: \.key) { other in
                             NavigationLink { TitleScreen(media: other) } label: {
-                                LandscapeCard(
+                                PosterCard(
                                     title: other.name,
                                     subtitle: other.year,
-                                    imageURL: other.backdropURL,
-                                    fallbackURL: other.posterURL
+                                    posterURL: other.posterURL,
+                                    width: 112
                                 )
                             }.buttonStyle(.pressableCard)
                         }
                     }
                 }
+                if !castCredits.isEmpty || !(item.cast ?? []).isEmpty || !(item.director ?? []).isEmpty {
+                    Rail(title: "Elenco e equipa") {
+                        ForEach(castCredits) { credit in
+                            CastCircle(name: credit.person.name, role: credit.character.name, imageURL: credit.person.image?.medium)
+                        }
+                        ForEach((item.cast ?? []).filter { name in
+                            !castCredits.contains { $0.person.name.localizedCaseInsensitiveCompare(name) == .orderedSame }
+                        }, id: \.self) { name in
+                            CastCircle(name: name)
+                        }
+                        ForEach(item.director ?? [], id: \.self) { name in
+                            CastCircle(name: name, role: "Realização")
+                        }
+                    }
+                    if !castCredits.isEmpty, let tvmaze = URL(string: "https://www.tvmaze.com/") {
+                        Link("Elenco de séries via TVmaze", destination: tvmaze)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 20)
+                    }
+                }
             }.padding(.bottom, 28)
         }
         .background(Theme.background)
-        .safeAreaPadding(.bottom, 76)
+        .ignoresSafeArea(.container, edges: .top)
         .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden()
+        .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Button("Voltar", systemImage: "chevron.left") { dismiss() }
@@ -138,158 +100,168 @@ struct TitleScreen: View {
                 .sorted { ($0.season ?? 0, $0.episode ?? 0) < ($1.season ?? 0, $1.episode ?? 0) }
                 .first
             addons.prewarm(media, videoID: previewEpisode?.id ?? media.id)
-            detail = await addons.detail(media)
-            season = seasons.first ?? 1
+            let hydrated = await addons.detail(media)
+            guard !Task.isCancelled else { return }
+            detail = hydrated
+            if !seasons.contains(season) { season = seasons.first ?? 1 }
             let first = (self.item.videos ?? [])
                 .filter { ($0.season ?? 0) > 0 }
                 .sorted { ($0.season ?? 0, $0.episode ?? 0) < ($1.season ?? 0, $1.episode ?? 0) }
                 .first
             if first?.id != previewEpisode?.id { addons.prewarm(self.item, videoID: first?.id ?? self.item.id) }
         }
+        .task(id: media.key) {
+            guard media.isSeries else { return }
+            let credits = await SeriesCredits.fetch(imdbID: media.id)
+            if !Task.isCancelled { castCredits = credits }
+        }
     }
 
     private var hero: some View {
-        GeometryReader { proxy in
+        VStack(alignment: .leading, spacing: 12) {
             ZStack(alignment: .bottomLeading) {
-                if let backdrop = item.backdropURL {
-                    AsyncPoster(url: backdrop, contentMode: .fill, width: 1800)
-                        .frame(width: proxy.size.width, height: proxy.size.height)
-                        .clipped()
-                } else if let poster = item.posterURL {
-                    AsyncPoster(url: poster, blurredFill: true, width: 1400)
-                        .frame(width: proxy.size.width, height: proxy.size.height)
-                } else {
-                    LinearGradient(colors: [Theme.elevated, .black], startPoint: .top, endPoint: .bottom)
+                let artwork = media.posterURL ?? media.backdropURL ?? item.posterURL ?? item.backdropURL
+                AsyncPoster(url: artwork, blurredFill: true, width: 1200)
+                LinearGradient(colors: [.clear, .clear, Theme.background], startPoint: .top, endPoint: .bottom)
+                    .allowsHitTesting(false)
+                VStack(alignment: .leading, spacing: 8) {
+                    AsyncLogo(url: item.logoURL, fallback: item.name, height: 52)
+                    Text(([item.isSeries ? "Série" : "Filme"] + Array((item.genres ?? []).prefix(2))).joined(separator: " · "))
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.secondary)
                 }
-                LinearGradient(stops: [
-                    .init(color: .black.opacity(0.05), location: 0),
-                    .init(color: .black.opacity(0.14), location: 0.38),
-                    .init(color: .black.opacity(0.82), location: 0.76),
-                    .init(color: Theme.background, location: 1)
-                ], startPoint: .top, endPoint: .bottom)
+                .padding(.horizontal, 20)
+                .padding(.bottom, 4)
+            }
+            .containerRelativeFrame(.vertical) { height, _ in min(max(height * 0.63, 320), 560) }
 
-                VStack(alignment: .leading, spacing: 12) {
-                    Spacer()
-                    AsyncLogo(url: item.logoURL, fallback: item.name, height: 58)
-                        .frame(maxWidth: proxy.size.width * 0.9, alignment: .leading)
-                    HStack(spacing: 8) {
-                        if item.isSeries { Text("Série") } else { Text("Filme") }
-                        if let year = item.year { Text(year) }
-                        if let runtime = item.runtime { Text(runtime) }
-                        if let rating = item.imdbRating { Text("★ \(rating)") }
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 12) {
+                    AppleTVActions(item: item, play: play, save: { app.toggleSave(item) }, compact: true)
+                    Button("Sala", systemImage: "person.2") {
+                        app.roomTitle = item
+                        app.selection = .cinema
+                        dismiss()
+                    }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.circle)
+                    .frame(minWidth: 44, minHeight: 44)
+                }
+                if let description = item.description, !description.isEmpty {
+                    Text(description)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(expanded ? nil : 3)
+                    Button(expanded ? "Menos" : "Mais") {
+                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { expanded.toggle() }
                     }
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.86))
-                    if let genres = item.genres, !genres.isEmpty {
-                        Text(genres.prefix(3).joined(separator: " · "))
-                            .font(.subheadline)
-                            .foregroundStyle(.white.opacity(0.76))
-                            .lineLimit(1)
-                    }
-                    AppleTVActions(item: item, play: play, save: { app.toggleSave(item) })
-                        .padding(.top, 4)
+                    .tint(.white)
                 }
-                .padding(.horizontal, 20)
-                .padding(.bottom, 28)
-            }
-        }
-        .frame(height: min(max(UIScreen.main.bounds.height * 0.72, 560), 760))
-        .frame(maxWidth: .infinity)
-        .clipped()
-    }
-
-    @ViewBuilder private func trailerSection(videoID: String) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Trailer")
-                .font(.title3.weight(.bold))
-                .padding(.horizontal, 20)
-            ZStack {
-                if trailerPlaying {
-                    if trailerUnavailable {
-                        VStack(spacing: 10) {
-                            Image(systemName: "play.slash").font(.title2)
-                            Text("Este trailer não está disponível agora.").font(.subheadline)
-                            if let url = URL(string: "https://www.youtube.com/watch?v=\(videoID)") {
-                                Link("Abrir no YouTube", destination: url).font(.subheadline.weight(.semibold))
-                            }
-                            Button("Tentar novamente") { trailerUnavailable = false }
-                                .buttonStyle(.bordered)
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(Theme.surface)
-                    } else {
-                        TrailerWebView(videoID: videoID) { trailerUnavailable = true }
-                    }
-                } else {
-                    AsyncPoster(url: item.backdropURL ?? item.posterURL, width: 1000)
-                    LinearGradient(colors: [.clear, .black.opacity(0.3)], startPoint: .top, endPoint: .bottom)
-                    Button { trailerPlaying = true } label: {
-                        Label("Ver trailer", systemImage: "play.fill")
-                            .font(.subheadline.weight(.semibold))
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 11)
-                            .background(.ultraThinMaterial, in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.white)
+                if !item.subtitle.isEmpty {
+                    Text(item.subtitle)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.secondary)
                 }
             }
-            .frame(height: 196)
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             .padding(.horizontal, 20)
         }
     }
 
-    private func actionButton(_ title: String, _ symbol: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 6) {
-                Image(systemName: symbol).font(.title3)
-                Text(title).font(.caption2)
+    private var trailerSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Rail(title: "Trailers") {
+                ForEach(Array(item.youtubeTrailerIDs.enumerated()), id: \.element) { index, videoID in
+                    Button {
+                        trailerUnavailable = false
+                        selectedTrailer = videoID
+                    } label: {
+                        LandscapeCard(
+                            title: item.youtubeTrailerIDs.count == 1 ? "Trailer" : "Trailer \(index + 1)",
+                            subtitle: item.name,
+                            imageURL: URL(string: "https://i.ytimg.com/vi/\(videoID)/hqdefault.jpg"),
+                            fallbackURL: item.backdropURL
+                        )
+                    }
+                    .buttonStyle(.pressableCard)
+                }
             }
-            .foregroundStyle(.white)
-            .frame(minWidth: 56)
+            if let selectedTrailer {
+                Group {
+                    if trailerUnavailable {
+                        if let url = URL(string: "https://www.youtube.com/watch?v=\(selectedTrailer)") {
+                            Link("Abrir trailer no YouTube", destination: url)
+                                .frame(maxWidth: .infinity, minHeight: 50)
+                        }
+                    } else {
+                        TrailerWebView(videoID: selectedTrailer, autoplay: true) { trailerUnavailable = true }
+                            .id(selectedTrailer)
+                            .frame(height: 220)
+                    }
+                }
+                .padding(.horizontal, 20)
+            }
         }
-        .buttonStyle(.plain)
+        .onChange(of: app.playback?.id) { _, request in
+            if request != nil { selectedTrailer = nil }
+        }
     }
 
     private var episodeList: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            if seasons.count > 1 {
+        VStack(alignment: .leading, spacing: 12) {
+            Menu {
                 Picker("Temporada", selection: $season) {
                     ForEach(seasons, id: \.self) { Text("Temporada \($0)").tag($0) }
                 }
-                .pickerStyle(.menu)
-                .tint(.white)
+            } label: {
+                Label("Temporada \(season)", systemImage: "chevron.up.chevron.down")
+                    .font(.title3.bold())
+                    .foregroundStyle(.primary)
             }
-            ForEach(episodes) { episode in
-                Button { app.startPlayback(PlaybackRequest(media: item, episode: episode)) } label: {
-                    EpisodeCard(
-                        season: episode.season ?? season,
-                        episode: episode.episode ?? 0,
-                        title: episode.title ?? "Episódio",
-                        synopsis: episode.overview,
-                        progress: episodeProgress(episode),
-                        imageURL: episode.thumbnail.flatMap(URL.init(string:)),
-                        fallbackURL: item.posterURL
-                    )
-                }
-                .buttonStyle(.pressableCard)
-            }
-        }
-    }
+            .padding(.horizontal, 20)
 
-    private var details: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if let genres = item.genres, !genres.isEmpty {
-                LabeledContent("Géneros", value: genres.joined(separator: ", "))
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .top, spacing: 12) {
+                    ForEach(episodes) { episode in
+                        Button {
+                            app.startPlayback(PlaybackRequest(media: item, episode: episode))
+                        } label: {
+                            VStack(alignment: .leading, spacing: 8) {
+                                AsyncPoster(url: episode.thumbnail.flatMap(URL.init(string:)) ?? item.backdropURL ?? item.posterURL, width: 600)
+                                    .frame(height: 124)
+                                VStack(alignment: .leading, spacing: 5) {
+                                    if let number = episode.episode {
+                                        Text("Episódio \(number)").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                                    }
+                                    Text(episode.title ?? "Episódio").font(.headline).lineLimit(2)
+                                    if let synopsis = episode.overview, !synopsis.isEmpty {
+                                        Text(synopsis).font(.subheadline).foregroundStyle(.secondary).lineLimit(3)
+                                    }
+                                    if let runtime = episode.runtime {
+                                        Text("\(runtime) min").font(.caption).foregroundStyle(.secondary)
+                                    }
+                                    if let progress = episodeProgress(episode), progress > 0 {
+                                        ProgressView(value: min(progress, 1)).tint(.white)
+                                    }
+                                }
+                                .padding([.horizontal, .bottom], 12)
+                            }
+                            .foregroundStyle(.primary)
+                            .frame(width: 224, alignment: .leading)
+                            .background(Theme.elevated, in: RoundedRectangle(cornerRadius: 16))
+                            .clipShape(RoundedRectangle(cornerRadius: 16))
+                        }
+                        .buttonStyle(.pressableCard)
+                    }
+                }
+                .scrollTargetLayout()
             }
-            if let director = item.director, !director.isEmpty {
-                LabeledContent("Realização", value: director.joined(separator: ", "))
-            }
-            LabeledContent("Tipo", value: item.isSeries ? "Série" : "Filme")
+            .scrollIndicators(.hidden)
+            .scrollTargetBehavior(.viewAligned)
+            .contentMargins(.horizontal, 20, for: .scrollContent)
+            .id(season)
         }
-        .font(.subheadline)
-        .tint(.white)
     }
 
     private func episodeProgress(_ episode: Episode) -> Double? {
@@ -311,12 +283,14 @@ struct TitleScreen: View {
 /// no API key is needed for an ordinary public trailer.
 struct TrailerWebView: UIViewRepresentable {
     var videoID: String
+    var autoplay = false
+    var muted = false
     var onFailure: () -> Void = {}
 
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.allowsInlineMediaPlayback = true
-        configuration.mediaTypesRequiringUserActionForPlayback = [.audio, .video]
+        configuration.mediaTypesRequiringUserActionForPlayback = autoplay ? [] : .all
 
         let coordinator = context.coordinator
         configuration.userContentController.add(coordinator, name: "trailerError")
@@ -327,25 +301,88 @@ struct TrailerWebView: UIViewRepresentable {
         web.scrollView.backgroundColor = .black
         web.scrollView.isScrollEnabled = false
 
-        context.coordinator.webView = web
+        context.coordinator.muted = muted
+        let origin = "https://dev.refract.arc"
+        let auto = autoplay ? "true" : "false"
+        let initialMute = muted ? "true" : "false"
         let html = """
-        <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"><style>html,body,#player{margin:0;width:100%;height:100%;background:#000;overflow:hidden}</style></head><body><div id="player"></div><script src="https://www.youtube.com/iframe_api"></script><script>
-        function onYouTubeIframeAPIReady(){new YT.Player('player',{height:'100%',width:'100%',videoId:'\(videoID)',playerVars:{playsinline:1,controls:1,rel:0,origin:'https://arc.app'},events:{onError:function(e){window.webkit.messageHandlers.trailerError.postMessage(String(e.data));}}});}
+        <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="strict-origin-when-cross-origin"><style>html,body,#player{margin:0;width:100%;height:100%;background:#000;overflow:hidden}</style></head><body><div id="player"></div><script>
+        let player, ready = false, muted = \(initialMute);
+        function setTrailerMute(value) {
+            muted = value;
+            if (ready) muted ? player.mute() : player.unMute();
+        }
+        function onYouTubeIframeAPIReady() {
+            player = new YT.Player('player', {
+                height: '100%', width: '100%', videoId: '\(videoID)',
+                playerVars: {playsinline: 1, controls: 1, rel: 0, origin: '\(origin)'},
+                events: {
+                    onReady: () => { ready = true; setTrailerMute(muted); if (\(auto)) player.playVideo(); },
+                    onError: e => window.webkit.messageHandlers.trailerError.postMessage(String(e.data))
+                }
+            });
+        }
+        const api = document.createElement('script');
+        api.src = 'https://www.youtube.com/iframe_api';
+        api.onerror = () => window.webkit.messageHandlers.trailerError.postMessage('network');
+        document.head.appendChild(api);
         </script></body></html>
         """
-        web.loadHTMLString(html, baseURL: URL(string: "https://arc.app/"))
+        web.loadHTMLString(html, baseURL: URL(string: origin))
         return web
     }
 
-    func updateUIView(_ uiView: WKWebView, context: Context) {}
+    func updateUIView(_ uiView: WKWebView, context: Context) {
+        guard context.coordinator.muted != muted else { return }
+        context.coordinator.muted = muted
+        uiView.evaluateJavaScript("setTrailerMute(\(muted ? "true" : "false"))", completionHandler: nil)
+    }
+
+    static func dismantleUIView(_ uiView: WKWebView, coordinator: Coordinator) {
+        uiView.navigationDelegate = nil
+        uiView.configuration.userContentController.removeScriptMessageHandler(forName: "trailerError")
+        uiView.loadHTMLString("", baseURL: nil)
+    }
     func makeCoordinator() -> Coordinator { Coordinator(onFailure: onFailure) }
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
         let onFailure: () -> Void
-        weak var webView: WKWebView?
+        var muted = false
         init(onFailure: @escaping () -> Void) { self.onFailure = onFailure }
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) { onFailure() }
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { onFailure() }
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { onFailure() }
+    }
+}
+
+extension MetaPreview {
+    var youtubeTrailerIDs: [String] {
+        let entries = trailers ?? []
+        let preferred = entries.filter { ($0.type ?? "").localizedCaseInsensitiveContains("trailer") }
+        let other = entries.filter { !($0.type ?? "").localizedCaseInsensitiveContains("trailer") }
+        var seen = Set<String>()
+        return (preferred + other).compactMap { Self.youtubeID($0.source) }.filter { seen.insert($0).inserted }
+    }
+
+    private static func youtubeID(_ source: String?) -> String? {
+        guard let source, !source.isEmpty else { return nil }
+        if let components = URLComponents(string: source), let host = components.host?.lowercased() {
+            if host == "youtu.be" || host.hasSuffix(".youtu.be") {
+                return components.path.split(separator: "/").first.map(String.init).flatMap(validYouTubeID)
+            }
+            if host == "youtube.com" || host.hasSuffix(".youtube.com") || host == "www.youtube-nocookie.com" {
+                let path = components.path.split(separator: "/").map(String.init)
+                let candidate = components.queryItems?.first(where: { $0.name == "v" })?.value
+                    ?? (path.firstIndex(of: "embed").flatMap { path.indices.contains($0 + 1) ? path[$0 + 1] : nil })
+                    ?? (path.firstIndex(of: "shorts").flatMap { path.indices.contains($0 + 1) ? path[$0 + 1] : nil })
+                return validYouTubeID(candidate)
+            }
+        }
+        return validYouTubeID(source.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    private static func validYouTubeID(_ candidate: String?) -> String? {
+        guard let candidate, candidate.count == 11, candidate.utf8.allSatisfy({ (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0) || $0 == 45 || $0 == 95 }) else { return nil }
+        return candidate
     }
 }

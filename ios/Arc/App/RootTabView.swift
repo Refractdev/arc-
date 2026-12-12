@@ -26,22 +26,22 @@ struct RootTabView: View {
         .toolbarBackground(Color.black, for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
         .sensoryFeedback(.selection, trigger: app.selection)
-        .sheet(item: $app.selectedTitle, onDismiss: app.titleDismissed) { media in
+        .fullScreenCover(item: $app.selectedTitle, onDismiss: app.titleDismissed) { media in
             NavigationStack { TitleScreen(media: media) }
                 .modifier(MediaZoomDestination(sourceID: app.titleSource, namespace: mediaNamespace))
                 .environment(\.mediaNamespace, mediaNamespace)
                 .environment(\.locale, Locale(identifier: app.preferences.interfaceLanguage))
-                .presentationDetents([.large]).presentationDragIndicator(.visible)
         }
         .fullScreenCover(item: $app.playback) { request in PlayerScreen(request: request).environment(\.locale, Locale(identifier: app.preferences.interfaceLanguage)) }
-        .safeAreaInset(edge: .bottom) {
+        .overlay(alignment: .bottom) {
             if let toast = app.toast {
                 HStack {
                     Text(toast).font(.subheadline)
                     Spacer()
                     if app.removedItem != nil { Button("Desfazer") { app.undoRemove() } }
                 }
-                .padding().background(.regularMaterial, in: Capsule()).padding(.horizontal)
+                .padding().background(Theme.elevated, in: Capsule()).padding(.horizontal)
+                .padding(.bottom, 64)
                 .accessibilityElement(children: .contain)
             }
         }

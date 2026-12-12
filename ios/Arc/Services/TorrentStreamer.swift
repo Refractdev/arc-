@@ -105,13 +105,10 @@ final class TorrentStreamer: ObservableObject {
             let ext = (file.path as NSString).pathExtension.lowercased()
             return ["mp4", "mkv", "avi", "webm", "mov", "m4v", "ts", "mpg", "mpeg"].contains(ext)
         }
-        if let index = source.fileIdx, index >= 0, files.contains(where: { $0.index == UInt32(index) }) {
-            return UInt32(index)
+        if let index = source.fileIdx, let fileIndex = UInt32(exactly: index) {
+            return video.first { $0.index == fileIndex }?.index
         }
-        if let exact = source.fileIdx.flatMap({ idx in video.first { $0.index == UInt32(idx) } }) {
-            return exact.index
-        }
-        return video.max(by: { $0.size < $1.size })?.index ?? files.max(by: { $0.size < $1.size })?.index
+        return video.max(by: { $0.size < $1.size })?.index
     }
 
     private func buildMagnet(hash: String, name: String) -> String {

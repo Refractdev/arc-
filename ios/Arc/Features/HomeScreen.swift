@@ -68,9 +68,14 @@ struct HomeScreen: View {
         .toolbar(.hidden, for: .navigationBar)
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: feed.hero.map(\.key), initial: true) {
+            guard retainedHero == nil, !feed.hero.isEmpty else { return }
+            retainedHero = feed.hero
+        }
         .refreshable {
             await addons.load()
-            retainedHero = nil
+            let refreshed = HomeFeed(rails: addons.rails, app: app).hero
+            if !refreshed.isEmpty { retainedHero = refreshed }
         }
     }
 }

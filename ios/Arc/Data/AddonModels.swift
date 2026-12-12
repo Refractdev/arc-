@@ -56,6 +56,26 @@ struct Episode: Codable, Identifiable, Hashable {
     var overview: String?
     var thumbnail: String?
     var released: String?
+    var runtime: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, season, episode, overview, thumbnail, released, runtime
+    }
+
+    enum AliasKeys: String, CodingKey { case name, number, description }
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        let aliases = try decoder.container(keyedBy: AliasKeys.self)
+        id = try fields.decode(String.self, forKey: .id)
+        title = (try? fields.decode(String.self, forKey: .title)) ?? (try? aliases.decode(String.self, forKey: .name))
+        season = try? fields.decode(Int.self, forKey: .season)
+        episode = (try? fields.decode(Int.self, forKey: .episode)) ?? (try? aliases.decode(Int.self, forKey: .number))
+        overview = (try? fields.decode(String.self, forKey: .overview)) ?? (try? aliases.decode(String.self, forKey: .description))
+        thumbnail = try? fields.decode(String.self, forKey: .thumbnail)
+        released = try? fields.decode(String.self, forKey: .released)
+        runtime = try? fields.decode(Int.self, forKey: .runtime)
+    }
 }
 struct Trailer: Codable, Hashable { var source: String; var type: String? }
 struct MetaPreview: Codable, Identifiable, Hashable {

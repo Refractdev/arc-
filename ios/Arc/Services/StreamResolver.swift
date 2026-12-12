@@ -53,7 +53,8 @@ enum StreamResolver {
     static func rank(_ sources: [StreamSource], preferences: Preferences) -> [StreamSource] {
         var seen = Set<String>()
         let unique = sources.filter { source in
-            let key = source.infoHash?.lowercased() ?? source.url ?? source.id
+            let torrentKey = source.infoHash?.lowercased().appending(":\(source.fileIdx ?? -1)")
+            let key = source.directURL?.absoluteString ?? torrentKey ?? source.id
             return seen.insert(key).inserted
         }
 

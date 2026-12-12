@@ -43,17 +43,13 @@ final class AddonStore: ObservableObject {
                 context.insert(record); records.append(record)
             }
             UserDefaults.standard.set(true, forKey: "arc.addons.seeded")
+            publish(records: records, manifests: [:])
             let urls = records.compactMap { URL(string: $0.transportURL) }
             let results = await withTaskGroup(of: (URL, AddonManifest?).self) { group in
                 for url in urls { group.addTask { (url, await Deadline.race(seconds: 6) { try? await AddonClient(transportURL: url).fetchManifest() }) } }
                 var result: [URL: AddonManifest] = [:]
                 for await (url, manifest) in group {
                     result[url] = manifest
-                    if let manifest {
-                        result[url] = manifest
-                        self.publish(records: records, manifests: result)
-                        Task { @MainActor in await self.loadRails() }
-                    }
                 }
                 return result
             }
@@ -99,7 +95,9 @@ final class AddonStore: ObservableObject {
                 CatalogRail(title: $0.displayName, addonURL: addon.transportURL, catalog: $0)
             }
         }
-        rails = []
+        let requested = Set(descriptors.map(\.id))
+        var rows = Dictionary(rails.filter { requested.contains($0.id) }.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        rails = descriptors.compactMap { rows[$0.id] }
         await withTaskGroup(of: (Int, CatalogRail).self) { group in
             for (index, rail) in descriptors.enumerated() {
                 group.addTask {
@@ -109,11 +107,12 @@ final class AddonStore: ObservableObject {
                     return (index, row)
                 }
             }
-            var rows: [Int: CatalogRail] = [:]
-            for await (index, row) in group {
-                rows[index] = row
+            for await (_, row) in group {
                 if generation == railGeneration {
-                    rails = rows.keys.sorted().compactMap { rows[$0] }
+                    if row.error == nil || rows[row.id]?.items.isEmpty != false {
+                        rows[row.id] = row
+                    }
+                    rails = descriptors.compactMap { rows[$0.id] }
                 }
             }
         }

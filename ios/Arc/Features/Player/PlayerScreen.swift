@@ -190,7 +190,7 @@ struct PlayerScreen: View {
                     quickAction("Episódios", "rectangle.stack") { panel = .episodes }
                 }
                 quickAction("Velocidade", "speedometer") { panel = .speed }
-                if engine.pipAvailable || (engine.backend == .vlc && engine.duration > 0) {
+                if engine.canRequestPiP {
                     quickAction("PiP", "pip.enter") { engine.startPictureInPicture() }
                 }
             }

@@ -39,6 +39,10 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     @Published var torrentRate = 0
 
     var pip: AVPictureInPictureController?
+    var canRequestPiP: Bool {
+        guard pip != nil, AVPictureInPictureController.isPictureInPictureSupported() else { return false }
+        return backend == .native ? pipAvailable : vlcSurface != nil && duration > 0
+    }
     var onTick: ((Double, Double) -> Void)?
     var onEnd: (() -> Void)?
     var onTransport: ((Double, Bool, Float) -> Void)?
@@ -63,6 +67,9 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     private var resolvingSources = false
     private var preferences: Preferences?
     private var startedAt = Date()
+    private var requestGeneration = UUID()
+    private var attemptGeneration = UUID()
+    private var receivedPlaybackTime = false
     private var vlcPiPTask: Task<Void, Never>?
     private weak var vlcSurface: VLCVideoSurface?
     private var pipRequested = false
@@ -81,6 +88,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
             Task { @MainActor in
                 guard let self, self.backend == .native else { return }
                 self.playing = player.timeControlStatus == .playing
+                guard player.currentItem != nil, self.receivedPlaybackTime || self.playing else { return }
                 self.loading = player.timeControlStatus == .waitingToPlayAtSpecifiedRate
             }
         }
@@ -117,7 +125,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     }
 
     func startPictureInPicture() {
-        guard let pip else { return }
+        guard canRequestPiP, let pip else { return }
         if backend == .native {
             pip.startPictureInPicture()
         } else {
@@ -219,7 +227,15 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     }
 
     func prepare(request: PlaybackRequest, addons: AddonStore, preferences: Preferences, resume: Double) async {
+        let generation = UUID()
+        requestGeneration = generation
+        attemptGeneration = UUID()
+        selectTask?.cancel()
+        selectTask = nil
+        selectSourceTask?.cancel()
+        stopPlayback(keepSourceList: false)
         self.preferences = preferences
+        error = nil
         do {
             try AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
             try AVAudioSession.sharedInstance().setActive(true)
@@ -227,7 +243,8 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
             self.error = "Não foi possível iniciar o áudio."
         }
         loading = true
-        error = nil
+        selectedSource = nil
+        receivedPlaybackTime = false
         initialOffset = max(0, resume)
         speed = Float(preferences.defaultPlaybackSpeed)
         fill = preferences.videoFit == "cover"
@@ -237,24 +254,24 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         switchingSource = false
         sources = []
         let found = await addons.streams(request.media, videoID: request.videoID) { [weak self] partial in
-            guard let self, !Task.isCancelled else { return }
+            guard let self, self.requestGeneration == generation, !Task.isCancelled else { return }
             self.sources = StreamResolver.rank(partial, preferences: preferences)
-            if self.attempts == 0 {
-                self.selectTask?.cancel()
+            if self.attempts == 0, self.selectTask == nil,
+               self.sources.contains(where: { $0.playbackKind != .unavailable }) {
                 self.selectTask = Task { [weak self] in
                     try? await Task.sleep(for: .milliseconds(180))
-                    guard let self, !Task.isCancelled, self.attempts == 0 else { return }
+                    guard let self, self.requestGeneration == generation, !Task.isCancelled, self.attempts == 0 else { return }
                     await self.playNext()
                 }
             } else if let selected = self.selectedSource, self.failed.contains(selected) {
                 self.attemptFallback()
             }
         }
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, requestGeneration == generation else { return }
         sources = StreamResolver.rank(found, preferences: preferences)
         resolvingSources = false
         if attempts == 0 || selectedSource.map(failed.contains) == true { await playNext() }
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, requestGeneration == generation else { return }
         await loadSubtitles(request: request, addons: addons)
     }
 
@@ -322,11 +339,16 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
 
     private func play(_ source: StreamSource) async {
         guard let preferences else { return }
+        let attempt = UUID()
+        attemptGeneration = attempt
         startedAt = Date()
         selectedSource = source.id
         loading = true
+        playing = false
+        receivedPlaybackTime = false
         error = nil
         stopPlayback(keepSourceList: true)
+        scheduleStallWatchdog(source: source, attempt: attempt, seconds: source.playbackKind == .torrent ? 14 : 8)
 
         do {
             let url: URL
@@ -338,7 +360,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
                 if !preferences.streamingServerUrl.isEmpty,
                    let server = URL(string: preferences.streamingServerUrl),
                    let hash = source.infoHash {
-                    url = server.appendingPathComponent(hash).appendingPathComponent(String(source.fileIdx ?? 0))
+                    url = server.appendingPathComponent(hash).appendingPathComponent(String(source.fileIdx ?? -1))
                 } else {
                     url = try await TorrentStreamer.shared.stream(for: source)
                 }
@@ -346,16 +368,18 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
                 throw TorrentError.invalidHash
             }
 
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, attemptGeneration == attempt else { return }
             let useVLC = source.playbackKind == .vlc || (source.playbackKind == .torrent && !["mp4", "m4v", "mov"].contains(source.pathExtensionHint))
             if useVLC {
                 startVLC(url: url, options: source)
             } else {
                 startNative(url: url)
             }
-            scheduleStallWatchdog(source: source)
+            scheduleStallWatchdog(source: source, attempt: attempt, seconds: 10)
         } catch {
+            guard !Task.isCancelled, attemptGeneration == attempt else { return }
             failed.insert(source.id)
+            switchingSource = true
             loading = true
             await playNext()
         }
@@ -385,8 +409,6 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
                     self.attemptFallback()
                 }
                 if item.status == .readyToPlay {
-                    self.loading = false
-                    self.switchingSource = false
                     if self.initialOffset > 0 {
                         self.player.seek(to: CMTime(seconds: self.initialOffset, preferredTimescale: 600))
                     }
@@ -463,11 +485,13 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         }
     }
 
-    private func scheduleStallWatchdog(source: StreamSource) {
+    private func scheduleStallWatchdog(source: StreamSource, attempt: UUID, seconds: Int) {
         stallTask?.cancel()
         stallTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(7))
-            guard let self, !Task.isCancelled, self.loading, self.selectedSource == source.id else { return }
+            try? await Task.sleep(for: .seconds(seconds))
+            guard let self, !Task.isCancelled, self.attemptGeneration == attempt,
+                  !self.receivedPlaybackTime, !self.playing, self.selectedSource == source.id else { return }
+            self.attemptGeneration = UUID()
             self.failed.insert(source.id)
             self.attemptFallback()
         }
@@ -479,6 +503,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         attempts = 0
         switchingSource = false
         error = nil
+        selectTask?.cancel()
         selectSourceTask?.cancel()
         selectSourceTask = Task { [weak self] in
             guard let self else { return }
@@ -580,7 +605,8 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
 
     private func tick(_ time: CMTime) {
         let current = time.seconds
-        guard current.isFinite else { return }
+        guard player.currentItem != nil, current.isFinite else { return }
+        markPlaybackProgress(at: current)
         position = current
         if let value = player.currentItem?.duration.seconds, value.isFinite { duration = max(0, value) }
         subtitleText = cues.last { $0.start <= current && $0.end >= current }?.text ?? ""
@@ -590,13 +616,26 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
 
     private func update(position current: Double, duration known: Double) {
         guard current.isFinite else { return }
+        markPlaybackProgress(at: current)
         position = current
         if known.isFinite, known > 0 { duration = known }
         let tick = Int(current)
         if tick != previousTick { previousTick = tick; onTick?(position, duration) }
     }
 
+    private func markPlaybackProgress(at time: Double) {
+        guard playing, time > 0, !receivedPlaybackTime else { return }
+        receivedPlaybackTime = true
+        loading = false
+        switchingSource = false
+        stallTask?.cancel()
+    }
+
     func stop() {
+        requestGeneration = UUID()
+        attemptGeneration = UUID()
+        selectTask?.cancel()
+        selectSourceTask?.cancel()
         stopPlayback(keepSourceList: false)
         onTick?(position, duration)
         if let observer { player.removeTimeObserver(observer); self.observer = nil }
