@@ -69,8 +69,10 @@ struct HomeScreen: View {
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: feed.hero.map(\.key), initial: true) {
-            guard retainedHero == nil, !feed.hero.isEmpty else { return }
-            retainedHero = feed.hero
+            let existing = retainedHero ?? []
+            guard existing.count < 5, !feed.hero.isEmpty else { return }
+            let known = Set(existing.map(\.key))
+            retainedHero = Array((existing + feed.hero.filter { !known.contains($0.key) }).prefix(5))
         }
         .refreshable {
             await addons.load()

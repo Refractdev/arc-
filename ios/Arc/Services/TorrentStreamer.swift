@@ -14,7 +14,7 @@ final class TorrentStreamer: ObservableObject {
     private var engine: NuvioEngine?
     private var engineTask: Task<NuvioEngine, Error>?
     private var streams: [String: NuvioStream] = [:]
-    private var inFlight: [String: Task<URL, Error>] = [:]
+    private var inFlight: [String: (id: UUID, task: Task<URL, Error>)] = [:]
     private var statsTask: Task<Void, Never>?
 
     private static let trackers = [
@@ -35,8 +35,9 @@ final class TorrentStreamer: ObservableObject {
         }
         let key = hash + ":" + String(source.fileIdx ?? -1)
         if let cached = streams[key] { return cached.url }
-        if let existing = inFlight[key] { return try await existing.value }
+        if let existing = inFlight[key] { return try await existing.task.value }
 
+        let requestID = UUID()
         let task = Task<URL, Error> { [weak self] in
             guard let self else { throw TorrentError.unavailable }
             let engine = try await self.loadEngine()
@@ -56,11 +57,14 @@ final class TorrentStreamer: ObservableObject {
             guard let index else { throw TorrentError.noVideoFile }
 
             let stream = try await engine.prepareStream(torrentID: torrentID, fileIndex: index)
+            try Task.checkCancellation()
             self.streams[key] = stream
             return stream.url
         }
-        inFlight[key] = task
-        defer { inFlight[key] = nil }
+        inFlight[key] = (requestID, task)
+        defer {
+            if inFlight[key]?.id == requestID { inFlight[key] = nil }
+        }
         return try await task.value
     }
 
@@ -136,6 +140,7 @@ final class TorrentStreamer: ObservableObject {
 
     func stop() {
         statsTask?.cancel(); statsTask = nil
+        for request in inFlight.values { request.task.cancel() }
         streams.removeAll(); inFlight.removeAll()
         activeHash = nil
     }
