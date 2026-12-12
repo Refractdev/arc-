@@ -119,7 +119,7 @@ export const Navigation: React.FC<NavigationProps> = ({
           <ArcLogo size="md" showWordmark={false} /><span>arc</span>
         </button>
         <div className="arc-mobile-header-actions">
-          <button type="button" onClick={onSearch ?? (() => onTabChange('discover'))} aria-label={t(interfaceLanguage, 'Search')}>
+          <button type="button" className="arc-mobile-header-search" onClick={onSearch ?? (() => onTabChange('discover'))} aria-label={t(interfaceLanguage, 'Search')}>
             <Search />
           </button>
           <button type="button" onClick={onOpenSettings ?? (() => onTabChange('settings'))} aria-label={t(interfaceLanguage, 'Settings')}>
@@ -148,7 +148,7 @@ export const Navigation: React.FC<NavigationProps> = ({
                 }}
               >
                 <Icon
-                  className="w-[20px] h-[20px] shrink-0"
+                  className="w-[26px] h-[26px] shrink-0"
                   fill={active && item.fillable ? 'currentColor' : 'none'}
                   strokeWidth={1.9}
                 />

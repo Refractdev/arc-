@@ -1,13 +1,11 @@
 import React, { useEffect, useState, useRef } from 'react';
 import {
   Search,
-  Play,
   ChevronDown,
   X,
   ArrowUpDown,
   Compass,
   ChevronRight,
-  TrendingUp,
   Settings as SettingsIcon,
 } from 'lucide-react';
 import { AddonManifest, MediaItem } from '../types';
@@ -50,7 +48,7 @@ const FALLBACK_TOP_SEARCHES = [
   'The Dog Stars',
 ];
 
-/** Two columns on phones, like Netflix's browse grid. */
+/** Genre tiles stay clear of unrelated film artwork. */
 const GENRE_TILES = [
   'Action',
   'Adventure',
@@ -69,7 +67,6 @@ export const DiscoverScreen: React.FC<DiscoverScreenProps> = ({
   addons,
   initialType = 'all',
   onSelectItem,
-  onPlayItem,
   onRecordSearch,
   onOpenSettings,
 }) => {
@@ -86,7 +83,7 @@ export const DiscoverScreen: React.FC<DiscoverScreenProps> = ({
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
 
   const [results, setResults] = useState<MediaItem[]>([]);
-  const genreArtwork = useRef<Record<number, string>>({});
+  const [visibleRecommendedCount, setVisibleRecommendedCount] = useState(10);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(true);
@@ -106,7 +103,11 @@ export const DiscoverScreen: React.FC<DiscoverScreenProps> = ({
     setContentType(initialType);
   }, [initialType]);
 
-  // Search history powers "Top Searches"; refreshed whenever the field is focused.
+  useEffect(() => {
+    setVisibleRecommendedCount(10);
+  }, [query, contentType, selectedGenre, catalogMode, selectedCustomCatalog]);
+
+  // Refresh recent searches whenever the field is focused.
   useEffect(() => {
     let alive = true;
     getSearchHistory()
@@ -187,8 +188,8 @@ export const DiscoverScreen: React.FC<DiscoverScreenProps> = ({
       }
     }
 
-    // Keep the existing grid visible while a filter refreshes; only show skeletons on first load.
-    setLoading(results.length === 0);
+    // Never show an old result set beneath a newly entered search term.
+    setLoading(query.trim().length > 0 || results.length === 0);
 
     const loadCatalog = async () => {
       try {
@@ -276,7 +277,10 @@ export const DiscoverScreen: React.FC<DiscoverScreenProps> = ({
           }
         }
       } catch {
-        if (isMounted) setLoading(false);
+        if (isMounted) {
+          if (query.trim()) setResults([]);
+          setLoading(false);
+        }
       }
     };
 
@@ -346,12 +350,6 @@ export const DiscoverScreen: React.FC<DiscoverScreenProps> = ({
   const topSearches = recentSearches.length
     ? recentSearches.slice(0, 5)
     : FALLBACK_TOP_SEARCHES;
-  const genreArt = (index: number) => {
-    if (genreArtwork.current[index]) return genreArtwork.current[index];
-    const artwork = results[(index * 3) % Math.max(results.length, 1)]?.poster;
-    if (artwork) genreArtwork.current[index] = artwork;
-    return artwork;
-  };
   const handleGenreTile = (genre: string) => {
     setSelectedGenre(genre);
     setSearchFocused(false);
@@ -367,7 +365,7 @@ export const DiscoverScreen: React.FC<DiscoverScreenProps> = ({
         color: 'var(--color-text-primary)',
       }}
     >
-      {/* Top Header + Pill Search Bar */}
+      {/* Search field */}
       <div className="arc-discover-top">
         <div className="flex items-center justify-between mb-4">
           <h1
@@ -381,7 +379,6 @@ export const DiscoverScreen: React.FC<DiscoverScreenProps> = ({
           </button>
         </div>
 
-        {/* Soft Pill Search Input */}
         <div
           className="flex items-center max-w-2xl mb-3 transition-colors"
           style={{
@@ -390,12 +387,13 @@ export const DiscoverScreen: React.FC<DiscoverScreenProps> = ({
             padding: '0 16px',
             minHeight: '46px',
             border: searchFocused
-              ? '1px solid rgba(255, 255, 255, 0.55)'
+              ? '1px solid var(--color-accent)'
               : '0.5px solid var(--color-separator)',
+            boxShadow: searchFocused ? '0 0 0 2px var(--color-accent-soft)' : 'none',
           }}
         >
           <Search
-            className="w-4 h-4 shrink-0 mr-2.5"
+            className="w-[22px] h-[22px] shrink-0 mr-2.5"
             style={{ color: 'var(--color-placeholder)' }}
           />
           <input
@@ -408,7 +406,7 @@ export const DiscoverScreen: React.FC<DiscoverScreenProps> = ({
               window.setTimeout(() => setSearchFocused(false), 120);
             }}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder={t(interfaceLanguage, 'Search movies, shows, anime...')}
+            placeholder={t(interfaceLanguage, 'Search titles...')}
             className="w-full bg-transparent type-body focus:outline-none py-2.5"
             style={{ color: 'var(--color-text-primary)' }}
           />
@@ -419,7 +417,7 @@ export const DiscoverScreen: React.FC<DiscoverScreenProps> = ({
               aria-label={interfaceLanguage === 'pt' ? 'Limpar pesquisa' : 'Clear search'}
               style={{ color: 'var(--color-placeholder)' }}
             >
-              <X className="w-4 h-4" />
+              <X className="w-[22px] h-[22px]" />
             </button>
           ) : <span className="min-w-[44px]" aria-hidden="true" />}
         </div>
@@ -429,21 +427,14 @@ export const DiscoverScreen: React.FC<DiscoverScreenProps> = ({
       <div className="arc-discover-body">
         {!query.trim() && (
           <div className="pb-2">
-            <section aria-label={t(interfaceLanguage, 'Top Searches')} className="mt-1">
+            <section aria-label={t(interfaceLanguage, recentSearches.length ? 'Your history' : 'Search suggestions')} className="mt-1">
               <div className="flex items-end justify-between gap-3 mb-1">
                 <h2
                   className="arc-rail-title"
                   style={{ color: 'var(--color-text-primary)' }}
                 >
-                  {t(interfaceLanguage, 'Top Searches')}
+                  {t(interfaceLanguage, recentSearches.length ? 'Your history' : 'Search suggestions')}
                 </h2>
-                <span
-                  className="inline-flex items-center gap-1 type-caption2 mb-0.5"
-                  style={{ color: 'var(--color-text-tertiary)' }}
-                >
-                  <TrendingUp className="w-3.5 h-3.5" />
-                  {recentSearches.length ? t(interfaceLanguage, 'Your history') : t(interfaceLanguage, 'Trending')}
-                </span>
               </div>
               <ul>
                 {topSearches.map((term, index) => (
@@ -486,9 +477,7 @@ export const DiscoverScreen: React.FC<DiscoverScreenProps> = ({
                 {t(interfaceLanguage, 'Browse by Genre')}
               </h2>
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5">
-                {GENRE_TILES.map((genre, index) => {
-                  const art = genreArt(index);
-                  return (
+                {GENRE_TILES.map((genre) => (
                     <button
                       key={genre}
                       type="button"
@@ -498,42 +487,18 @@ export const DiscoverScreen: React.FC<DiscoverScreenProps> = ({
                       className="relative aspect-[16/9] overflow-hidden text-left arc-card-press focus:outline-none"
                       style={{
                         borderRadius: 'var(--radius-sm)',
-                        backgroundColor: 'var(--color-surface-2)',
+                        backgroundColor: 'var(--color-surface-1)',
                         border: selectedGenre === genre ? '1px solid var(--color-accent)' : '0.5px solid var(--color-separator)',
                       }}
                     >
-                      {art && (
-                        <img
-                          src={art}
-                          alt=""
-                          loading="lazy"
-                          referrerPolicy="no-referrer"
-                          className="absolute inset-0 w-full h-full object-cover opacity-60"
-                          onError={(event) => {
-                            event.currentTarget.style.display = 'none';
-                          }}
-                        />
-                      )}
                       <span
-                        aria-hidden="true"
-                        className="absolute inset-0"
-                        style={{
-                          background:
-                            'linear-gradient(180deg, rgba(0,0,0,0.06) 0%, rgba(0,0,0,0.78) 100%)',
-                        }}
-                      />
-                      <span
-                        className="absolute left-3 bottom-2 type-subheadline font-semibold"
-                        style={{
-                          color: '#fff',
-                          textShadow: '0 1px 10px rgba(0,0,0,0.65)',
-                        }}
+                        className="absolute inset-0 flex items-center px-3 type-subheadline font-semibold"
+                        style={{ color: '#fff' }}
                       >
                         {t(interfaceLanguage, genre)}
                       </span>
                     </button>
-                  );
-                })}
+                ))}
               </div>
             </section>
 
@@ -683,8 +648,8 @@ export const DiscoverScreen: React.FC<DiscoverScreenProps> = ({
 
         {/* Results / Shimmer Skeleton / Empty State */}
         {loading ? (
-          <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-3">
-            {Array.from({ length: 12 }).map((_, idx) => (
+          <div className="arc-search-results-grid">
+            {Array.from({ length: 8 }).map((_, idx) => (
               <div key={idx} className="space-y-1.5">
                 <div
                   className="aspect-[2/3] arc-shimmer"
@@ -732,22 +697,20 @@ export const DiscoverScreen: React.FC<DiscoverScreenProps> = ({
         ) : (
           <>
             {/* Rounded Soft Poster Grid */}
-            <div
-              className={`arc-search-results-grid${isMobileList && query.trim() ? ' is-search-list' : ''}`}
-            >
-              {results.map((item, idx) => (
+            <div className="arc-search-results-grid">
+              {(query.trim() ? results : results.slice(0, visibleRecommendedCount)).map((item, idx) => (
                 <article key={item.id} className="arc-search-result-card">
                   <button type="button" onClick={() => onSelectItem(item)} className="arc-search-result-main arc-card-press focus:outline-none" aria-label={item.title}>
                     <div className="arc-search-result-image" style={{ borderRadius: 'var(--radius-poster)', backgroundColor: 'var(--color-surface-1)', border: '0.5px solid var(--color-separator)' }}>
                       <MediaImage
                         mediaId={item.id}
                         mediaType={item.type}
-                        src={isMobileList ? (item.background || item.poster) : (item.poster || item.background)}
-                        fallbackSrc={isMobileList ? item.poster : item.background}
+                        src={item.poster || item.background}
+                        fallbackSrc={item.background}
                         alt={item.title}
                         fallbackTitle={item.title}
                         fallbackSubtitle={item.year ? String(item.year) : undefined}
-                        variant={isMobileList ? 'backdrop' : 'poster'}
+                        variant="poster"
                         priority={idx < 8 ? 'high' : 'auto'}
                         className="w-full h-full object-cover"
                       />
@@ -755,19 +718,24 @@ export const DiscoverScreen: React.FC<DiscoverScreenProps> = ({
                     <h3 className="type-caption font-medium truncate" style={{ color: 'var(--color-text-primary)' }}>{item.title}</h3>
                     <p className="type-caption2 truncate tabular-nums" style={{ color: 'var(--color-text-secondary)' }}>{item.year || ''}{item.rating ? ` · ★ ${item.rating.toFixed(1)}` : ''}</p>
                   </button>
-                  <button type="button" className="arc-search-result-play" onClick={() => onPlayItem(item)} aria-label={`${t(interfaceLanguage, 'Play')} ${item.title}`}><Play aria-hidden="true" /></button>
                 </article>
               ))}
             </div>
 
-            {hasMore && !query.trim() && (
+            {!query.trim() && (hasMore || results.length > visibleRecommendedCount) && (
               <div className="mt-6 mb-4 flex justify-center">
                 <button
-                  onClick={handleLoadMore}
+                  onClick={() => {
+                    if (results.length > visibleRecommendedCount) {
+                      setVisibleRecommendedCount((count) => count + 10);
+                    } else {
+                      handleLoadMore();
+                    }
+                  }}
                   disabled={loadingMore}
                   className="arc-pill arc-pill-ghost"
                 >
-                  <span>{t(interfaceLanguage, loadingMore ? 'Loading...' : 'Load More')}</span>
+                  <span>{t(interfaceLanguage, loadingMore ? 'Loading...' : results.length > visibleRecommendedCount ? 'Show More' : 'Load More')}</span>
                 </button>
               </div>
             )}

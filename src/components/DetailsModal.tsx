@@ -341,7 +341,7 @@ export const DetailsModal: React.FC<DetailsModalProps> = ({
       aria-label={fullItem.title}
     >
       <div
-        className="arc-sheet-enter arc-details-panel relative w-full mx-auto min-h-[100dvh] flex flex-col"
+        className={`arc-sheet-enter arc-details-panel ${isSeriesLike ? 'is-series' : 'is-movie'} relative w-full mx-auto min-h-[100dvh] flex flex-col`}
         style={{
           backgroundColor: 'var(--color-bg)',
           color: 'var(--color-text-primary)',
@@ -541,7 +541,7 @@ export const DetailsModal: React.FC<DetailsModalProps> = ({
 
         {/* Body */}
         <div
-          className="relative z-10 flex flex-col"
+          className="arc-details-body relative z-10 flex flex-col"
           style={{
             paddingLeft: 'var(--space-5)',
             paddingRight: 'var(--space-5)',
@@ -560,7 +560,7 @@ export const DetailsModal: React.FC<DetailsModalProps> = ({
             </div>
             {fullItem.description && <div className="arc-details-mobile-description">
               <p className={synopsisExpanded ? '' : 'line-clamp-3'}>{fullItem.description}</p>
-              {fullItem.description.length > 140 && <button type="button" onClick={() => setSynopsisExpanded((prev) => !prev)}>{synopsisExpanded ? 'Less' : 'More'}</button>}
+              {fullItem.description.length > 140 && <button type="button" onClick={() => setSynopsisExpanded((prev) => !prev)}>{synopsisExpanded ? (interfaceLanguage === 'pt' ? 'Menos' : 'Less') : (interfaceLanguage === 'pt' ? 'Mais' : 'More')}</button>}
             </div>}
             <button type="button" onClick={() => onPlay(fullItem, playSeason, playEpisode)} className="arc-details-play arc-card-press"><Play className="w-5 h-5 fill-current" /><span>{itemHistory ? (itemHistory.season ? `Resume S${itemHistory.season} E${itemHistory.episode}` : 'Resume') : t(interfaceLanguage, 'Play')}</span></button>
             <div className="arc-details-mobile-actions">
@@ -611,7 +611,7 @@ export const DetailsModal: React.FC<DetailsModalProps> = ({
 
           {/* Cast & Crew — positioned right below Synopsis so it is never buried under long episode lists */}
           {loadingMeta && crewAndCast.length === 0 ? (
-            <section aria-label="Cast and Crew">
+            <section className="arc-details-cast" aria-label="Cast and Crew">
               <div
                 className="h-5 w-28 mb-3 arc-shimmer"
                 style={{ borderRadius: 'var(--radius-xs)' }}
@@ -629,7 +629,7 @@ export const DetailsModal: React.FC<DetailsModalProps> = ({
               </div>
             </section>
           ) : crewAndCast.length > 0 ? (
-            <section aria-label="Cast and Crew">
+            <section className="arc-details-cast" aria-label="Cast and Crew">
               <h2
                 className="type-title3 font-semibold mb-3"
                 style={{ color: 'var(--color-text-primary)' }}
@@ -879,14 +879,14 @@ export const DetailsModal: React.FC<DetailsModalProps> = ({
 
           {/* More Like This: a 3-up grid, like the Netflix title page */}
           {activeDetailsTab === 'related' && related.length > 0 && (
-            <section aria-label={interfaceLanguage === 'pt' ? 'Mais como este' : 'More Like This'}>
+            <section className="arc-details-related" aria-label={interfaceLanguage === 'pt' ? 'Mais como este' : 'More Like This'}>
               <h2
                 className="type-title3 font-semibold mb-3"
                 style={{ color: 'var(--color-text-primary)' }}
               >
                 {interfaceLanguage === 'pt' ? 'Mais como este' : 'More Like This'}
               </h2>
-              <div className="grid grid-cols-3 gap-x-2.5 gap-y-4">
+              <div className="arc-details-related-grid grid grid-cols-3 gap-x-2.5 gap-y-4">
                 {related.slice(0, 6).map((rel) => (
                   <button
                     key={rel.id}
@@ -929,7 +929,7 @@ export const DetailsModal: React.FC<DetailsModalProps> = ({
             fullItem.writer ||
             (fullItem.cast && fullItem.cast.length > 0) ||
             fullItem.genres.length > 0) && (
-            <section aria-label="About">
+            <section className="arc-details-about" aria-label="About">
               <h2
                 className="type-title3 font-semibold mb-3"
                 style={{ color: 'var(--color-text-primary)' }}

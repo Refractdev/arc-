@@ -151,17 +151,19 @@ export const CinemaRoomScreen: React.FC<CinemaRoomScreenProps> = ({ language, it
   const copyLink = async () => { if (!inviteUrl) return; await navigator.clipboard.writeText(inviteUrl); setShareStatus(copy.copied); };
 
   return (
-    <div className="arc-cinema-screen arc-screen">
+    <div className={`arc-cinema-screen arc-screen${!cinema.room && selected ? ' has-cinema-submit' : ''}`}>
       <header className="arc-cinema-heading">
         <div className="arc-cinema-heading-icon"><Clapperboard size={21} /></div>
         <div><span className="arc-cinema-heading-kicker">{language === 'pt' ? 'SESSÃO PARTILHADA' : 'SHARED SCREENING'}</span><h1>{copy.title}</h1><p>{copy.subtitle}</p></div>
       </header>
-      {!cinema.room && <p className="arc-cinema-room-notice">{copy.roomNotice}</p>}
-
       {!cinema.room ? (
         <div className="arc-cinema-start-grid">
+          <section className="arc-cinema-card arc-cinema-join-card">
+            <div className="arc-cinema-section-title"><Link2 size={19} /><h2>{copy.join}</h2></div>
+            <div className="arc-cinema-join-row"><input value={code} maxLength={12} autoCapitalize="characters" autoCorrect="off" spellCheck={false} inputMode="text" onChange={(event) => setCode(event.target.value.toUpperCase().replace(/[^A-F0-9]/g, ''))} placeholder={copy.code} aria-label={copy.code} /><button type="button" onClick={join} disabled={code.length !== 12 || busy}>{copy.open}<ArrowUpRight size={16} /></button></div>
+          </section>
           <section className="arc-cinema-card arc-cinema-create-card">
-            <div className="arc-cinema-create-heading"><div className="arc-cinema-empty-mark"><Film size={22} /></div><div><span className="arc-cinema-eyebrow">{language === 'pt' ? 'UMA SESSÃO, A DOIS' : 'A SHARED SCREENING'}</span><h2>{copy.empty}</h2></div></div>
+            <div className="arc-cinema-create-heading"><div className="arc-cinema-empty-mark"><Film size={22} /></div><div><h2>{copy.empty}</h2></div></div>
             <label htmlFor="arc-cinema-display-name">{language === 'pt' ? 'O teu nome nesta sala' : 'Your name in this room'}</label>
             <input id="arc-cinema-display-name" value={cinema.hasCustomName ? cinema.identity.displayName : ''} maxLength={32} onChange={(event) => cinema.setDisplayName(event.target.value)} placeholder={language === 'pt' ? 'Nome (opcional)' : 'Name (optional)'} />
             <label className="arc-cinema-picker-label">{copy.choose}</label>
@@ -178,11 +180,7 @@ export const CinemaRoomScreen: React.FC<CinemaRoomScreenProps> = ({ language, it
               <label>{language === 'pt' ? 'Temporada' : 'Season'}<select value={selectedSeason} onChange={(event) => { const next = Number(event.target.value); setSelectedSeason(next); setSelectedEpisode(selected.seasons?.find((season) => season.seasonNumber === next)?.episodes[0]?.episode || 1); }}>{selected.seasons.map((season) => <option key={season.seasonNumber} value={season.seasonNumber}>{language === 'pt' ? 'Temporada' : 'Season'} {season.seasonNumber}</option>)}</select></label>
               <label>{language === 'pt' ? 'Episódio' : 'Episode'}<select value={selectedEpisode} onChange={(event) => setSelectedEpisode(Number(event.target.value))}>{availableEpisodes.map((episode) => <option key={episode.episode} value={episode.episode}>E{episode.episode} · {episode.title}</option>)}</select></label>
             </div> : null}
-            <button className="arc-cinema-primary" type="button" onClick={create} disabled={!selected || busy}><Ticket size={17} />{copy.create}</button>
-          </section>
-          <section className="arc-cinema-card arc-cinema-join-card">
-            <div className="arc-cinema-section-title"><Link2 size={17} /><h2>{copy.join}</h2></div>
-              <div className="arc-cinema-join-row"><input value={code} maxLength={12} onChange={(event) => setCode(event.target.value.toUpperCase().replace(/[^A-F0-9]/g, ''))} placeholder={copy.code} aria-label={copy.code} /><button type="button" onClick={join} disabled={code.length !== 12 || busy}>{copy.open}<ArrowUpRight size={16} /></button></div>
+            <p className="arc-cinema-room-notice">{copy.roomNotice}</p>
           </section>
         </div>
       ) : (
@@ -238,10 +236,11 @@ export const CinemaRoomScreen: React.FC<CinemaRoomScreenProps> = ({ language, it
               <button className="arc-cinema-text-button" type="button" onClick={() => void guarded(cinema.finishScreening)}><DoorOpen size={15} />{copy.finish}</button>
             </section>
           </>}
-          {cinema.error && <div className="arc-cinema-sync-note"><span>{copy.connectionLost}</span><button type="button" onClick={() => void guarded(cinema.refresh)}><RefreshCw size={14} />{copy.reconnect}</button></div>}
+          {cinema.error && !localError && <div className="arc-cinema-sync-note"><span>{cinema.error || copy.connectionLost}</span><button type="button" onClick={() => void guarded(cinema.refresh)}><RefreshCw size={14} />{copy.reconnect}</button></div>}
         </>
       )}
-      {(localError || cinema.error) && <p className="arc-cinema-error" role="alert">{localError || cinema.error}</p>}
+      {!cinema.room && selected && <div className="arc-cinema-create-dock"><button className="arc-cinema-primary" type="button" onClick={create} disabled={busy}><Ticket size={18} />{copy.create}</button></div>}
+      {localError && <p className="arc-cinema-error" role="alert">{localError}</p>}
       <PastScreenings screenings={cinema.screenings} language={language} copy={copy} />
     </div>
   );

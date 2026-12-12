@@ -818,7 +818,19 @@ export async function searchCatalogs(
     }
   }
 
-  return Array.from(merged.values());
+  const normalizeSearchText = (value: string) => value
+    .toLocaleLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+  const normalizedQuery = normalizeSearchText(query);
+  if (!normalizedQuery) return [];
+  const queryTerms = normalizedQuery.split(/\s+/);
+
+  return Array.from(merged.values()).filter((item) =>
+    queryTerms.every((term) => normalizeSearchText(`${item.title} ${item.description || ''}`).includes(term))
+  );
 }
 
 export async function fetchMetaDetails(
