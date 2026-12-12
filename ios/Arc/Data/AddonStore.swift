@@ -134,9 +134,14 @@ final class AddonStore: ObservableObject {
         Task { _ = await streams(item, videoID: videoID) }
     }
 
-    func streams(_ item: MetaPreview, videoID: String) async -> [StreamSource] {
+    func streams(
+        _ item: MetaPreview,
+        videoID: String,
+        onUpdate: (@MainActor ([StreamSource]) -> Void)? = nil
+    ) async -> [StreamSource] {
         let key = item.type + ":" + videoID
         if let cached = streamCache[key], Date().timeIntervalSince(cached.date) < 900 {
+            onUpdate?(cached.items)
             return cached.items
         }
         let providers = addons(withResource: "stream")
@@ -150,7 +155,12 @@ final class AddonStore: ObservableObject {
                 }
             }
             var collected: [StreamSource] = []
-            for await sources in group { collected += sources }
+            for await sources in group {
+                collected += sources
+                var partialSeen = Set<String>()
+                let partial = collected.filter { partialSeen.insert($0.id).inserted }
+                if !partial.isEmpty { onUpdate?(partial) }
+            }
             var seen = Set<String>()
             return collected.filter { seen.insert($0.id).inserted }.sorted { $0.playbackKind > $1.playbackKind }
         }

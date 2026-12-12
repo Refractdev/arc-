@@ -60,14 +60,18 @@ enum StreamResolver {
         return unique.sorted { lhs, rhs in
             if lhs.playbackKind != rhs.playbackKind { return lhs.playbackKind > rhs.playbackKind }
 
-            let lp = providerWeight(lhs), rp = providerWeight(rhs)
-            if lp != rp { return lp < rp }
-
             if preferences.defaultQuality != "Auto" {
                 let lq = lhs.qualityLabel == preferences.defaultQuality ? 1 : 0
                 let rq = rhs.qualityLabel == preferences.defaultQuality ? 1 : 0
                 if lq != rq { return lq > rq }
             }
+
+            if lhs.playbackKind == .torrent, lhs.seeders != rhs.seeders {
+                return (lhs.seeders ?? 0) > (rhs.seeders ?? 0)
+            }
+
+            let lp = providerWeight(lhs), rp = providerWeight(rhs)
+            if lp != rp { return lp < rp }
 
             let lQuality = qualityWeight(lhs.qualityLabel), rQuality = qualityWeight(rhs.qualityLabel)
             if lQuality != rQuality { return lQuality > rQuality }

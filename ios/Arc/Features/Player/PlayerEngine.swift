@@ -59,6 +59,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     private var initialOffset = 0.0
     private var failed = Set<String>()
     private var attempts = 0
+    private var resolvingSources = false
     private var preferences: Preferences?
     private var startedAt = Date()
 
@@ -111,14 +112,26 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         fill = preferences.videoFit == "cover"
         failed.removeAll()
         attempts = 0
-        sources = StreamResolver.rank(await addons.streams(request.media, videoID: request.videoID), preferences: preferences)
-        guard !Task.isCancelled else { return }
-        if sources.isEmpty {
-            loading = false
-            error = "Nenhuma fonte disponível. Verifica os addons nas Definições."
-            return
+        resolvingSources = true
+        sources = []
+        let found = await addons.streams(request.media, videoID: request.videoID) { [weak self] partial in
+            guard let self, !Task.isCancelled else { return }
+            self.sources = StreamResolver.rank(partial, preferences: preferences)
+            if self.attempts == 0 {
+                self.selectTask?.cancel()
+                self.selectTask = Task { [weak self] in
+                    try? await Task.sleep(for: .milliseconds(180))
+                    guard let self, !Task.isCancelled, self.attempts == 0 else { return }
+                    await self.playNext()
+                }
+            } else if let selected = self.selectedSource, self.failed.contains(selected) {
+                self.attemptFallback()
+            }
         }
-        await playNext()
+        guard !Task.isCancelled else { return }
+        sources = StreamResolver.rank(found, preferences: preferences)
+        resolvingSources = false
+        if attempts == 0 || selectedSource.map(failed.contains) == true { await playNext() }
         guard !Task.isCancelled else { return }
         await loadSubtitles(request: request, addons: addons)
     }
@@ -134,8 +147,14 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
             return
         }
         guard let next = sources.first(where: { !failed.contains($0.id) && $0.playbackKind != .unavailable }) else {
+            if resolvingSources {
+                loading = true
+                return
+            }
             loading = false
-            error = "Nenhuma fonte respondeu. Tenta novamente ou escolhe uma fonte manualmente."
+            error = sources.isEmpty
+                ? "Nenhuma fonte disponível. Verifica os addons nas Definições."
+                : "Nenhuma fonte respondeu. Tenta novamente ou escolhe uma fonte manualmente."
             return
         }
         attempts += 1
@@ -152,10 +171,21 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
 
     private func loadSubtitles(request: PlaybackRequest, addons: AddonStore) async {
         externalSubtitles = sources.flatMap { $0.subtitles ?? [] }
-        for addon in addons.addons(withResource: "subtitles") {
-            guard !Task.isCancelled else { return }
-            externalSubtitles += (try? await addon.client.subtitles(type: request.media.type, id: request.videoID)) ?? []
+        let providers = addons.addons(withResource: "subtitles")
+        let fetched = await withTaskGroup(of: [SubtitleSource].self) { group in
+            for addon in providers {
+                group.addTask {
+                    await Deadline.race(seconds: 5) {
+                        try? await addon.client.subtitles(type: request.media.type, id: request.videoID)
+                    } ?? []
+                }
+            }
+            var result: [SubtitleSource] = []
+            for await tracks in group { result += tracks }
+            return result
         }
+        guard !Task.isCancelled else { return }
+        externalSubtitles += fetched
         var seen = Set<String>()
         externalSubtitles = externalSubtitles.filter { seen.insert($0.url).inserted }
         if let preferred = preferences?.subtitleLanguage, preferred != "off" {
@@ -310,7 +340,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     private func scheduleStallWatchdog(source: StreamSource) {
         stallTask?.cancel()
         stallTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(14))
+            try? await Task.sleep(for: .seconds(8))
             guard let self, !Task.isCancelled, self.loading, self.selectedSource == source.id else { return }
             self.failed.insert(source.id)
             self.attemptFallback()
@@ -574,7 +604,7 @@ struct AirPlayButton: UIViewRepresentable {
     func makeUIView(context: Context) -> AVRoutePickerView {
         let view = AVRoutePickerView()
         view.tintColor = .white
-        view.activeTintColor = .systemRed
+        view.activeTintColor = UIColor(red: 0.48, green: 0.56, blue: 1.0, alpha: 1)
         view.prioritizesVideoDevices = true
         return view
     }

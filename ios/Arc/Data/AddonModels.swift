@@ -126,6 +126,8 @@ struct StreamSource: Codable, Identifiable, Hashable {
     var externalUrl: String?
     var infoHash: String?
     var fileIdx: Int?
+    var seeders: Int?
+    var size: Int64?
     var subtitles: [SubtitleSource]?
     var addonName: String?
     var id: String { [addonName, url, externalUrl, infoHash, fileIdx.map(String.init), name, title].compactMap { $0 }.joined(separator: "|") }

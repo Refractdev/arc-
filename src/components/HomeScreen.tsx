@@ -852,54 +852,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </section>
         )}
 
-        {/* Streaming services catalog */}
-        <section aria-label={interfaceLanguage === 'pt' ? 'Aplicações de streaming' : 'Streaming services'}>
-          <div className="arc-rail-head flex items-center justify-between">
-            <div>
-              <h2 className="arc-rail-title" style={{ color: 'var(--color-text-primary)' }}>
-                {interfaceLanguage === 'pt' ? 'Explorar serviços' : 'Explore streaming services'}
-              </h2>
-              <p className="type-caption2 mt-0.5" style={{ color: 'var(--color-text-secondary)' }}>
-                {interfaceLanguage === 'pt' ? 'Os catálogos estão organizados por aplicação' : 'Browse catalogs by service'}
-              </p>
-            </div>
-          </div>
-          <div className="arc-rail no-scrollbar">
-            {STREAMING_SERVICES.map((service) => {
-              const loadedItems = sections
-                .filter((section) => section.catalogId === service.id && section.addonName.toLowerCase().includes('streaming catalogs'))
-                .flatMap((section) => section.items);
-              const count = new Set([...loadedItems, ...(fallbackServiceItems[service.id] || [])].map((item) => item.id)).size;
-              const serviceIsLoading = loading || loadingServiceId === service.id;
-              return (
-                <button
-                  key={service.id}
-                  type="button"
-                  onClick={() => setSelectedStreamingService(service.id)}
-                  aria-label={`${interfaceLanguage === 'pt' ? 'Abrir catálogo de' : 'Open'} ${service.name}`}
-                  className="relative isolate flex-shrink-0 w-[156px] sm:w-[190px] md:w-[220px] aspect-[1.55/1] overflow-hidden text-center arc-card-press arc-hover-lift focus:outline-none"
-                  style={{ borderRadius: 'var(--radius-poster)', background: '#111', border: '0.5px solid var(--color-separator-strong)' }}
-                >
-                  <img
-                    src={service.logo}
-                    alt={`${service.name} logo`}
-                    className="absolute inset-0 h-full w-full object-contain px-5 pt-4 pb-8"
-                    style={{ filter: service.logoFilter }}
-                    loading="lazy"
-                  />
-                  <span className="type-caption2 absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/80 to-transparent px-2 pb-2 pt-5 text-white">
-                    {count > 0
-                      ? `${count} ${interfaceLanguage === 'pt' ? 'títulos' : 'titles'}`
-                      : serviceIsLoading
-                        ? (interfaceLanguage === 'pt' ? 'A carregar…' : 'Loading…')
-                        : (interfaceLanguage === 'pt' ? 'Abrir catálogo' : 'Open catalog')}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-
         {/* Cinematic Universes Showcase (Marvel, DC, Star Wars, Wizarding World, etc.) */}
         {onSelectUniverse && (
           <section aria-label={t(interfaceLanguage, 'Explore Universes')}>

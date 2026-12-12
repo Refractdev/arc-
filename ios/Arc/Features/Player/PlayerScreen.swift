@@ -64,9 +64,9 @@ struct PlayerScreen: View {
                     VStack(spacing: 0) {
                         topBar
                         Spacer(minLength: 8)
-                        HStack(spacing: 40) {
+                        HStack(spacing: 26) {
                             playerButton("gobackward.10", label: "Recuar 10 segundos") { engine.seek(engine.position - 10) }
-                            playerButton(engine.playing ? "pause.fill" : "play.fill", label: engine.playing ? "Pausar" : "Reproduzir") { engine.toggle() }
+                            playerButton(engine.playing ? "pause.fill" : "play.fill", label: engine.playing ? "Pausar" : "Reproduzir", emphasized: true) { engine.toggle() }
                             playerButton("goforward.10", label: "Avançar 10 segundos") { engine.seek(engine.position + 10) }
                         }
                         Spacer(minLength: 8)
@@ -78,7 +78,7 @@ struct PlayerScreen: View {
                                 scrubbing = editing
                                 if !editing { engine.seek(scrub); scheduleHide() }
                             }
-                            .tint(.white)
+                            .tint(Theme.accent)
                             .accessibilityLabel("Posição do vídeo")
 
                             HStack {
@@ -98,7 +98,7 @@ struct PlayerScreen: View {
                             quickActions
                         }
                         .padding(16)
-                        .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 18))
+                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                     }
                     .padding(.horizontal, geometry.size.width < 375 ? 12 : 20)
                     .padding(.vertical, 12)
@@ -108,7 +108,11 @@ struct PlayerScreen: View {
                 if let error = engine.error {
                     VStack(spacing: 16) {
                         Text(error).multilineTextAlignment(.center)
-                        Button("Escolher fonte") { engine.error = nil; controls = true; panel = .sources }
+                        Button("Tentar novamente") {
+                            engine.error = nil
+                            controls = true
+                            Task { await prepare() }
+                        }
                             .buttonStyle(.borderedProminent)
                         Button("Fechar") { dismiss() }
                     }
@@ -135,7 +139,7 @@ struct PlayerScreen: View {
             hideTask?.cancel()
             if room.isHost { room.broadcastPlayback(position: engine.position, playing: false, rate: engine.speed, videoID: active.videoID) }
             room.onPlayback = nil
-            engine.stop()
+            if !engine.pipActive { engine.stop() }
         }
     }
 
@@ -150,14 +154,8 @@ struct PlayerScreen: View {
                 .foregroundStyle(.white)
                 .lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if engine.pipAvailable {
-                Button("Picture in Picture", systemImage: "pip.enter") { engine.pip?.startPictureInPicture() }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.glass)
-                    .buttonBorderShape(.circle)
-            }
             AirPlayButton().frame(width: 44, height: 44).accessibilityLabel("AirPlay")
-            Button("Áudio e legendas", systemImage: "captions.bubble") { panel = .tracks }
+            Button(engine.fill ? "Ajustar ao ecrã" : "Preencher o ecrã", systemImage: engine.fill ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") { engine.fill.toggle() }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.glass)
                 .buttonBorderShape(.circle)
@@ -166,13 +164,14 @@ struct PlayerScreen: View {
 
     private var quickActions: some View {
         HStack(spacing: 10) {
-            quickAction("Fontes", "antenna.radiowaves.left.and.right") { panel = .sources }
             quickAction("Áudio e legendas", "captions.bubble") { panel = .tracks }
             if isSeries {
                 quickAction("Episódios", "rectangle.stack") { panel = .episodes }
             }
             quickAction("Velocidade", "speedometer") { panel = .speed }
-            Spacer(minLength: 0)
+            if engine.pipAvailable && engine.backend == .native {
+                quickAction("PiP", "pip.enter") { engine.pip?.startPictureInPicture() }
+            }
         }
         .padding(.top, 2)
     }
@@ -184,11 +183,12 @@ struct PlayerScreen: View {
                 Text(title).font(.caption2).lineLimit(1)
             }
             .foregroundStyle(.white)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 8)
+            .frame(minWidth: 54, maxWidth: .infinity)
+            .padding(.vertical, 6)
         }
-        .buttonStyle(.glass)
-        .buttonBorderShape(.roundedRectangle(radius: 12))
+        .buttonStyle(.plain)
+        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     private func gestureZone(forward: Bool) -> some View {
@@ -209,12 +209,15 @@ struct PlayerScreen: View {
             .accessibilityHidden(true)
     }
 
-    private func playerButton(_ icon: String, label: String, action: @escaping () -> Void) -> some View {
+    private func playerButton(_ icon: String, label: String, emphasized: Bool = false, action: @escaping () -> Void) -> some View {
         Button { action(); scheduleHide() } label: {
-            Image(systemName: icon).font(.title).frame(width: 52, height: 52)
+            Image(systemName: icon)
+                .font(.system(size: emphasized ? 25 : 20, weight: .semibold))
+                .frame(width: emphasized ? 60 : 48, height: emphasized ? 60 : 48)
+                .background(emphasized ? Theme.accent.opacity(0.9) : .white.opacity(0.14), in: Circle())
         }
-        .buttonStyle(.glass)
-        .buttonBorderShape(.circle)
+        .buttonStyle(.plain)
+        .foregroundStyle(.white)
         .accessibilityLabel(label)
     }
 
