@@ -36,6 +36,18 @@ struct PlaceholderScreen: View {
             }
             .navigationTitle(tab.title)
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    if tab == .home {
+                        NavigationLink {
+                            KitCatalogScreen()
+                        } label: {
+                            Image(systemName: "square.grid.2x2")
+                        }
+                        .accessibilityLabel("Kit de componentes")
+                    }
+                }
+            }
         }
     }
 }
