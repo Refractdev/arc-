@@ -50,6 +50,9 @@ final class ProgressEntry {
     var type: String
     var name: String
     var poster: String?
+    var background: String?
+    var episodeTitle: String?
+    var genres: [String] = []
     var position: Double
     var duration: Double
     var season: Int?

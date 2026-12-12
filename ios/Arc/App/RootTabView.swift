@@ -27,9 +27,11 @@ struct RootTabView: View {
         .sheet(item: $app.selectedTitle, onDismiss: app.titleDismissed) { media in
             NavigationStack { TitleScreen(media: media) }
                 .modifier(MediaZoomDestination(sourceID: app.titleSource, namespace: mediaNamespace))
+                .environment(\.mediaNamespace, mediaNamespace)
+                .environment(\.locale, Locale(identifier: app.preferences.interfaceLanguage))
                 .presentationDetents([.large]).presentationDragIndicator(.visible)
         }
-        .fullScreenCover(item: $app.playback) { request in PlayerScreen(request: request) }
+        .fullScreenCover(item: $app.playback) { request in PlayerScreen(request: request).environment(\.locale, Locale(identifier: app.preferences.interfaceLanguage)) }
         .safeAreaInset(edge: .bottom) {
             if let toast = app.toast {
                 HStack {

@@ -1,5 +1,6 @@
 import SwiftUI
 import AVKit
+import CoreMedia
 
 @MainActor
 final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureInPictureControllerDelegate {
@@ -16,6 +17,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     @Published var externalSubtitles: [SubtitleSource] = []
     @Published var subtitleText = ""
     @Published var selectedSubtitle = "embedded"
+    @Published var selectedAudio = ""
     @Published var speed: Float = 1
     @Published var fill = false
     @Published var pipAvailable = false
@@ -88,6 +90,14 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         initialOffset = max(initialOffset, position); selectedSource = source.id; loading = true; error = nil
         loadTask?.cancel(); status?.invalidate(); player.pause()
         let item = AVPlayerItem(url: url)
+        let edge: CFString = preferences.subtitleStyle == "outline" ? kCMTextMarkupCharacterEdgeStyle_Uniform : preferences.subtitleStyle == "raised" ? kCMTextMarkupCharacterEdgeStyle_Raised : preferences.subtitleStyle == "depressed" ? kCMTextMarkupCharacterEdgeStyle_Depressed : kCMTextMarkupCharacterEdgeStyle_None
+        let color = CGColor(srgbRed: 1, green: 1, blue: preferences.subtitleColor == "yellow" ? 0 : 1, alpha: 1)
+        let attributes: [String: Any] = [
+            kCMTextMarkupAttribute_ForegroundColorARGB as String: color,
+            kCMTextMarkupAttribute_RelativeFontSize as String: subtitleFontSize(preferences.subtitleSize) * 5,
+            kCMTextMarkupAttribute_CharacterEdgeStyle as String: edge
+        ]
+        if let rule = AVTextStyleRule(textMarkupAttributes: attributes) { item.textStyleRules = [rule] }
         player.replaceCurrentItem(with: item)
         status = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
             Task { @MainActor in
@@ -106,11 +116,15 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
                 subtitleGroup = try await item.asset.loadMediaSelectionGroup(for: .legible)
                 guard !Task.isCancelled, item === player.currentItem else { return }
                 audioOptions = audioGroup?.options ?? []; subtitleOptions = subtitleGroup?.options ?? []
-                if preferences.audioLanguage != "all", let audioGroup, let option = audioOptions.first(where: { $0.locale?.language.languageCode?.identifier == preferences.audioLanguage }) { item.select(option, in: audioGroup) }
+                if preferences.audioLanguage != "all", let audioGroup, let option = audioOptions.first(where: { $0.locale?.language.languageCode?.identifier == preferences.audioLanguage }) { item.select(option, in: audioGroup); selectedAudio = option.displayName }
+                if let subtitleGroup {
+                    let preferred = subtitleOptions.first { $0.locale?.language.languageCode?.identifier == preferences.subtitleLanguage }
+                    item.select(preferred, in: subtitleGroup); selectedSubtitle = preferred?.displayName ?? "off"
+                }
             } catch { /* Track selection is optional; playback errors are observed on the item. */ }
         }
     }
-    func selectAudio(_ option: AVMediaSelectionOption) { if let audioGroup { player.currentItem?.select(option, in: audioGroup) } }
+    func selectAudio(_ option: AVMediaSelectionOption) { if let audioGroup { player.currentItem?.select(option, in: audioGroup); selectedAudio = option.displayName } }
     func selectEmbedded(_ option: AVMediaSelectionOption?) {
         subtitleTask?.cancel(); cues = []; subtitleText = ""; selectedSubtitle = option?.displayName ?? "off"
         if let subtitleGroup { player.currentItem?.select(option, in: subtitleGroup) }
@@ -158,6 +172,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         if let observer { player.removeTimeObserver(observer); self.observer = nil }
         if let endObserver { NotificationCenter.default.removeObserver(endObserver); self.endObserver = nil }
         player.replaceCurrentItem(with: nil); pip?.delegate = nil; pip = nil
+        onTick = nil; onEnd = nil; onTransport = nil
     }
     func pictureInPictureControllerDidStartPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) { pipActive = true }
     func pictureInPictureControllerDidStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) { pipActive = false }

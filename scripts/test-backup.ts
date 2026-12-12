@@ -3,7 +3,7 @@ import { exportArcBackup } from '../src/services/storage';
 
 const stores: Record<string, unknown[]> = {
   library: [{ mediaId: 'tt1', mediaType: 'movie', title: 'Example', savedAt: 1000, favorite: true }],
-  watchHistory: [{ mediaId: 'tt1', currentTime: 40, duration: 100 }],
+  history: [{ mediaId: 'tt1', currentTime: 40, duration: 100 }],
   addons: [
     { transportUrl: 'https://torrentio.strem.fun/realdebrid=SECRET/manifest.json', enabled: true },
     { transportUrl: 'https://example.com/token=SECRET/manifest.json', enabled: true },

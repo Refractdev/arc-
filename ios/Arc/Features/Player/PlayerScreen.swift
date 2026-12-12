@@ -36,7 +36,9 @@ struct PlayerScreen: View {
                     VStack { Spacer(); Text(engine.subtitleText)
                         .font(.system(size: subtitleFontSize(app.preferences.subtitleSize), weight: .semibold))
                         .foregroundStyle(app.preferences.subtitleColor == "yellow" ? .yellow : .white)
-                        .multilineTextAlignment(.center).padding(8).background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 6))
+                        .multilineTextAlignment(.center)
+                        .shadow(color: .black, radius: app.preferences.subtitleStyle == "outline" ? 1 : 0, x: app.preferences.subtitleStyle == "depressed" ? -1 : 1, y: app.preferences.subtitleStyle == "raised" ? 1 : -1)
+                        .padding(8).background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 6))
                         .padding(.horizontal, 20).padding(.bottom, controls ? 110 : 24)
                     }.allowsHitTesting(false)
                 }
@@ -118,12 +120,12 @@ struct PlayerScreen: View {
                     }
                 }
             case .tracks:
-                Section("Áudio") { ForEach(Array(engine.audioOptions.enumerated()), id: \.offset) { _, option in Button(option.displayName) { engine.selectAudio(option) } } }
+                Section("Áudio") { ForEach(Array(engine.audioOptions.enumerated()), id: \.offset) { _, option in Button { engine.selectAudio(option) } label: { HStack { Text(option.displayName); Spacer(); if engine.selectedAudio == option.displayName { Image(systemName: "checkmark") } } } } }
                 Section("Legendas embutidas") {
                     Button("Desativar") { engine.selectEmbedded(nil) }
-                    ForEach(Array(engine.subtitleOptions.enumerated()), id: \.offset) { _, option in Button(option.displayName) { engine.selectEmbedded(option) } }
+                    ForEach(Array(engine.subtitleOptions.enumerated()), id: \.offset) { _, option in Button { engine.selectEmbedded(option) } label: { HStack { Text(option.displayName); Spacer(); if engine.selectedSubtitle == option.displayName { Image(systemName: "checkmark") } } } }
                 }
-                Section("Legendas externas") { ForEach(engine.externalSubtitles, id: \.url) { subtitle in Button(subtitle.lang) { engine.selectExternal(subtitle) } } }
+                Section("Legendas externas") { ForEach(engine.externalSubtitles, id: \.url) { subtitle in Button { engine.selectExternal(subtitle) } label: { HStack { Text(subtitle.lang); Spacer(); if engine.selectedSubtitle == subtitle.id { Image(systemName: "checkmark") } } } } }
             case .episodes:
                 let videos = active.media.videos ?? []
                 if videos.isEmpty { Text("Este título não tem episódios.") }
@@ -131,7 +133,7 @@ struct PlayerScreen: View {
                     Button("T\(episode.season ?? 0) E\(episode.episode ?? 0) · \(episode.title ?? "Episódio")") { switchEpisode(episode); panel = nil }
                 }
             case .speed:
-                ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { speed in Button("\(speed.formatted())×") { engine.setSpeed(Float(speed)); panel = nil } }
+                ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { speed in Button { engine.setSpeed(Float(speed)); panel = nil } label: { HStack { Text("\(speed.formatted())×"); Spacer(); if engine.speed == Float(speed) { Image(systemName: "checkmark") } } } }
             }
         }.navigationTitle(panelTitle(value)).navigationBarTitleDisplayMode(.inline).toolbar { Button("Fechar") { panel = nil } }
     }
@@ -139,9 +141,11 @@ struct PlayerScreen: View {
     private func prepare() async {
         let detailed = await addons.detail(active.media)
         resolvedMedia = detailed
-        if current == nil, request.episode == nil, let first = detailed.videos?.first(where: { ($0.season ?? 0) > 0 }) {
-            current = PlaybackRequest(media: detailed, episode: first)
-            return
+        if current == nil, request.episode == nil, let videos = detailed.videos, !videos.isEmpty {
+            let resume = app.progress.first { $0.mediaId == detailed.id && $0.fraction < 0.95 }
+            let episode = videos.first { $0.season == resume?.season && $0.episode == resume?.episode }
+                ?? videos.filter { ($0.season ?? 0) > 0 }.sorted { ($0.season ?? 0, $0.episode ?? 0) < ($1.season ?? 0, $1.episode ?? 0) }.first
+            if let episode { current = PlaybackRequest(media: detailed, episode: episode); return }
         }
         let entry = app.progress.first { $0.key == active.media.key + ":" + active.videoID }
         engine.onTick = { position, duration in

@@ -37,7 +37,9 @@ struct AddonClient: Sendable {
         return URL(string: base + "/" + segments.joined(separator: "/") + ".json")!
     }
     func catalog(type: String, id: String, extra: [String: String] = [:]) async throws -> [MetaPreview] {
-        try await fetch(CatalogResponse.self, url: resourceURL(["catalog", type, id], extra: extra)).metas
+        let items = try await fetch(CatalogResponse.self, url: resourceURL(["catalog", type, id], extra: extra)).metas
+        var seen = Set<String>()
+        return items.filter { seen.insert($0.key).inserted }
     }
     func meta(type: String, id: String) async throws -> MetaPreview {
         try await fetch(MetaResponse.self, url: resourceURL(["meta", type, id])).meta

@@ -56,7 +56,7 @@ struct ContinueRail: View {
             Rail(title: "Continuar a ver", actionTitle: "Ver tudo", action: { app.selection = .library }) {
                 ForEach(entries.prefix(12)) { entry in
                     Button { app.selectedTitle = entry.media } label: {
-                        LandscapeCard(title: entry.name, subtitle: "\(Int(max(0, entry.duration - entry.position) / 60)) min restantes", progress: entry.fraction, imageURL: entry.poster.flatMap(URL.init(string:)))
+                        LandscapeCard(title: entry.name, subtitle: "\(Int(max(0, entry.duration - entry.position) / 60)) min restantes", progress: entry.fraction, imageURL: (entry.background ?? entry.poster).flatMap(URL.init(string:)))
                     }.buttonStyle(.pressableCard)
                 }
             }

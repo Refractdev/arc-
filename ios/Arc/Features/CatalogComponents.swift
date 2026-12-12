@@ -14,6 +14,7 @@ struct MediaCard: View {
         .contextMenu {
             Button(app.isSaved(item) ? "Remover da lista" : "Adicionar à lista", systemImage: app.isSaved(item) ? "bookmark.slash" : "bookmark") { app.toggleSave(item) }
             Button("Reproduzir", systemImage: "play") { app.startPlayback(PlaybackRequest(media: item)) }
+            Button("Favorito", systemImage: "star") { app.toggleFavorite(item) }
             ShareLink(item: item.shareURL)
         } preview: { AsyncPoster(url: item.posterURL).frame(width: 220, height: 330).clipped() }
     }
@@ -124,6 +125,7 @@ struct GridMediaCard: View {
         .modifier(MediaZoomSource(sourceID: sourceID))
         .contextMenu {
             Button(app.isSaved(item) ? "Remover da lista" : "Guardar", systemImage: "bookmark") { app.toggleSave(item) }
+            Button("Favorito", systemImage: "star") { app.toggleFavorite(item) }
             ShareLink(item: item.shareURL)
         }
     }

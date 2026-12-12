@@ -6,7 +6,7 @@ struct LibraryScreen: View {
     @State private var type = "all"
     @State private var sort = "recent"
     private var items: [MetaPreview] {
-        let values = app.saved.map(\.media).filter { type == "all" || $0.type == type }
+        let values = app.saved.filter { sort != "favorites" || $0.favorite }.map(\.media).filter { type == "all" || $0.type == type }
         return sort == "name" ? values.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending } : values
     }
     var body: some View {
@@ -19,7 +19,7 @@ struct LibraryScreen: View {
                         HStack {
                             Text("\(items.count) títulos").foregroundStyle(.secondary)
                             Spacer()
-                            Picker("Ordenar", selection: $sort) { Text("Recentes").tag("recent"); Text("Nome").tag("name") }.pickerStyle(.menu)
+                            Picker("Ordenar", selection: $sort) { Text("Recentes").tag("recent"); Text("Nome").tag("name"); Text("Favoritos").tag("favorites") }.pickerStyle(.menu)
                         }.padding(.horizontal, 20)
                         Button("Adicionar à lista", systemImage: "plus") { app.selection = .search }.buttonStyle(.bordered)
                         if items.isEmpty { empty } else { MediaGrid(items: items) }

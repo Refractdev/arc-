@@ -63,6 +63,7 @@ struct ArcBackup {
                 let p = progress[key] ?? ProgressEntry(key: key, mediaId: id, type: type, name: row["title"] as! String, position: position, duration: duration)
                 if progress[key] == nil { context.insert(p); progress[key] = p }
                 p.position = position; p.duration = duration; p.updatedAt = updated; p.season = season; p.episode = episode; p.poster = row["poster"] as? String
+                p.background = row["background"] as? String; p.episodeTitle = row["episodeTitle"] as? String; p.genres = row["genres"] as? [String] ?? []
             }
             if watched[mediaKey] == nil || watched[mediaKey]!.watchedAt < updated {
                 let h = watched[mediaKey] ?? HistoryEntry(key: mediaKey, mediaId: id, type: type, name: row["title"] as! String)
@@ -79,7 +80,7 @@ struct ArcBackup {
         }
         try context.save()
         var merged = (try JSONSerialization.jsonObject(with: JSONEncoder().encode(app.preferences))) as! [String: Any]
-        for (key, value) in settings where merged[key] != nil && key != "streamingServerUrl" { merged[key] = value }
+        for (key, value) in settings where merged[key] != nil { merged[key] = value }
         if let preferences = try? JSONDecoder().decode(Preferences.self, from: JSONSerialization.data(withJSONObject: merged)) { app.preferences = preferences }
         app.configure(ModelContext(container))
     }

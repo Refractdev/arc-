@@ -597,7 +597,11 @@ export async function exportArcBackup(): Promise<void> {
   const current = { ...DEFAULT_SETTINGS, ...(rows.find(row => row.key === 'app_settings')?.settings ?? {}) };
   const settings = Object.fromEntries(Object.keys(DEFAULT_SETTINGS)
     .filter(key => key !== 'debridApiKey')
-    .map(key => [key, key === 'streamingServerUrl' ? '' : current[key]]));
+    .map(key => [key, current[key]]));
+  try {
+    const server = new URL(String(settings.streamingServerUrl));
+    if (server.username || server.password || !['http:', 'https:'].includes(server.protocol)) settings.streamingServerUrl = '';
+  } catch { settings.streamingServerUrl = ''; }
   const portableAddons = addons.map((addon: AddonManifest) => {
     let transportUrl = addon.transportUrl;
     try {

@@ -148,3 +148,13 @@ final class AddonStore: ObservableObject {
         }
     }
 }
+
+extension AddonStore {
+    func seedPreviewCatalog() {
+        #if DEBUG
+        rails = Universe.all.prefix(6).map { universe in
+            CatalogRail(title: universe.name, addonURL: URL(string: AddonRegistry.cinemeta)!, catalog: AddonCatalog(type: "movie", id: universe.id, name: universe.name), items: universe.items)
+        }
+        #endif
+    }
+}

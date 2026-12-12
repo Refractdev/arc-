@@ -27,6 +27,7 @@ struct SettingsScreen: View {
                 Picker("Áudio preferido", selection: $app.preferences.audioLanguage) { Text("Original").tag("all"); Text("Português").tag("pt"); Text("English").tag("en"); Text("Español").tag("es") }
             }
             Section("Estilo de legendas") {
+                Picker("Idioma preferido", selection: $app.preferences.subtitleLanguage) { Text("Desativar").tag("off"); Text("Português").tag("pt"); Text("English").tag("en"); Text("Español").tag("es") }
                 Picker("Tamanho", selection: $app.preferences.subtitleSize) { Text("Pequeno").tag("small"); Text("Médio").tag("medium"); Text("Grande").tag("large"); Text("Muito grande").tag("xlarge") }
                 Picker("Cor", selection: $app.preferences.subtitleColor) { Text("Branco").tag("white"); Text("Amarelo").tag("yellow") }
                 Picker("Estilo", selection: $app.preferences.subtitleStyle) { Text("Normal").tag("default"); Text("Contorno").tag("outline"); Text("Elevado").tag("raised"); Text("Rebaixado").tag("depressed") }

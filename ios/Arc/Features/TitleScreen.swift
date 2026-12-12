@@ -11,6 +11,9 @@ struct TitleScreen: View {
     @State private var season = 1
     @State private var expanded = false
     @State private var trailer = false
+    @State private var ambientTrailer = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     private var item: MetaPreview { detail ?? media }
     private var seasons: [Int] { Array(Set((item.videos ?? []).compactMap(\.season))).sorted() }
     private var episodes: [Episode] { (item.videos ?? []).filter { $0.season == season }.sorted { ($0.episode ?? 0) < ($1.episode ?? 0) } }
@@ -23,7 +26,12 @@ struct TitleScreen: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 24) {
-                AsyncPoster(url: item.backdropURL).aspectRatio(16 / 9, contentMode: .fit).clipped()
+                ZStack {
+                    AsyncPoster(url: item.backdropURL)
+                    if ambientTrailer, scenePhase == .active, let source = item.trailers?.first?.source {
+                        TrailerWebView(videoID: source, ambient: true).allowsHitTesting(false).accessibilityHidden(true)
+                    }
+                }.aspectRatio(16 / 9, contentMode: .fit).clipped()
                 VStack(alignment: .leading, spacing: 16) {
                     Text(item.name).font(.largeTitle.bold()).fixedSize(horizontal: false, vertical: true)
                     Text(item.subtitle).font(.subheadline).foregroundStyle(.secondary)
@@ -73,6 +81,10 @@ struct TitleScreen: View {
         .background(Theme.background).navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Fechar", systemImage: "xmark") { dismiss() } } }
         .task(id: media.key) { detail = await addons.detail(media); season = seasons.first(where: { $0 > 0 }) ?? seasons.first ?? 1 }
+        .task(id: detail?.key) {
+            guard detail != nil, !reduceMotion, !ProcessInfo.processInfo.isLowPowerModeEnabled else { return }
+            do { try await Task.sleep(for: .seconds(2.8)); ambientTrailer = true } catch { return }
+        }
         .sheet(isPresented: $trailer) {
             if let source = item.trailers?.first?.source { TrailerScreen(videoID: source) }
         }
@@ -96,10 +108,13 @@ struct TrailerScreen: View {
 }
 struct TrailerWebView: UIViewRepresentable {
     var videoID: String
+    var ambient = false
     func makeUIView(context: Context) -> WKWebView {
-        let web = WKWebView(); web.isOpaque = false
+        let configuration = WKWebViewConfiguration()
+        configuration.allowsInlineMediaPlayback = true
+        let web = WKWebView(frame: .zero, configuration: configuration); web.isOpaque = false
         let clean = videoID.filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
-        if let url = URL(string: "https://www.youtube-nocookie.com/embed/\(clean)?playsinline=1") { web.load(URLRequest(url: url)) }
+        if let url = URL(string: "https://www.youtube-nocookie.com/embed/\(clean)?playsinline=1" + (ambient ? "&autoplay=1&mute=1&controls=0" : "")) { web.load(URLRequest(url: url)) }
         return web
     }
     func updateUIView(_ uiView: WKWebView, context: Context) {}

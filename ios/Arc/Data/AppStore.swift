@@ -12,6 +12,7 @@ struct Preferences: Codable, Equatable {
     var interfaceLanguage = "pt"
     var defaultQuality = "Auto"
     var autoPlayNext = true
+    var subtitleLanguage = "pt"
     var subtitleSize = "medium"
     var subtitleStyle = "outline"
     var subtitleColor = "white"
@@ -73,6 +74,11 @@ final class AppStore: ObservableObject {
         }
         persist()
     }
+    func toggleFavorite(_ item: MetaPreview) {
+        if !isSaved(item) { toggleSave(item) }
+        saved.first { $0.key == item.key }?.favorite.toggle()
+        persist()
+    }
     func undoRemove() { if let item = removedItem { removedItem = nil; toggleSave(item) } }
     func notify(_ message: String) {
         toastTask?.cancel(); toast = message
@@ -95,6 +101,9 @@ final class AppStore: ObservableObject {
         }
         if let entry = history.first(where: { $0.key == request.media.key }) { entry.watchedAt = .now }
         else { context.insert(HistoryEntry(key: request.media.key, mediaId: request.media.id, type: request.media.type, name: request.media.name, poster: request.media.poster)) }
+        if let entry = (try? context.fetch(FetchDescriptor<ProgressEntry>()))?.first(where: { $0.key == key }) {
+            entry.background = request.media.background; entry.episodeTitle = request.episode?.title; entry.genres = request.media.genres ?? []
+        }
         persist()
     }
     func removeProgress(_ item: ProgressEntry) { context?.delete(item); persist() }
@@ -107,7 +116,7 @@ extension LibraryItem {
     var media: MetaPreview { MetaPreview(id: mediaId, type: type, name: name, poster: poster, background: background, year: year, rating: rating) }
 }
 extension ProgressEntry {
-    var media: MetaPreview { MetaPreview(id: mediaId, type: type, name: name, poster: poster) }
+    var media: MetaPreview { MetaPreview(id: mediaId, type: type, name: name, poster: poster, background: background) }
 }
 extension HistoryEntry {
     var media: MetaPreview { MetaPreview(id: mediaId, type: type, name: name, poster: poster) }
@@ -128,5 +137,30 @@ enum SecureStore {
             let result = SecItemAdd(query.merging(attributes) { _, new in new } as CFDictionary, nil)
             guard result == errSecSuccess else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(result)) }
         } else if status != errSecSuccess { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
+    }
+}
+
+extension Preferences {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init()
+        interfaceLanguage = (try? c.decode(String.self, forKey: .interfaceLanguage)) ?? interfaceLanguage
+        if !["pt", "en"].contains(interfaceLanguage) { interfaceLanguage = "pt" }
+        defaultQuality = (try? c.decode(String.self, forKey: .defaultQuality)) ?? defaultQuality
+        autoPlayNext = (try? c.decode(Bool.self, forKey: .autoPlayNext)) ?? autoPlayNext
+        subtitleLanguage = (try? c.decode(String.self, forKey: .subtitleLanguage)) ?? subtitleLanguage
+        subtitleSize = (try? c.decode(String.self, forKey: .subtitleSize)) ?? subtitleSize
+        subtitleStyle = (try? c.decode(String.self, forKey: .subtitleStyle)) ?? subtitleStyle
+        subtitleColor = (try? c.decode(String.self, forKey: .subtitleColor)) ?? subtitleColor
+        videoFit = (try? c.decode(String.self, forKey: .videoFit)) ?? videoFit
+        defaultPlaybackSpeed = min(2, max(0.5, (try? c.decode(Double.self, forKey: .defaultPlaybackSpeed)) ?? 1))
+        audioLanguage = (try? c.decode(String.self, forKey: .audioLanguage)) ?? audioLanguage
+        audioLanguage = ["portuguese": "pt", "english": "en", "spanish": "es"][audioLanguage] ?? audioLanguage
+        torrentioLanguage = (try? c.decode(String.self, forKey: .torrentioLanguage)) ?? torrentioLanguage
+        debridProvider = (try? c.decode(String.self, forKey: .debridProvider)) ?? debridProvider
+        streamingServerUrl = (try? c.decode(String.self, forKey: .streamingServerUrl)) ?? streamingServerUrl
+        if !streamingServerUrl.isEmpty {
+            if let url = URL(string: streamingServerUrl), ["https", "http"].contains(url.scheme ?? ""), url.host != nil, url.user == nil, url.password == nil {} else { streamingServerUrl = "" }
+        }
     }
 }

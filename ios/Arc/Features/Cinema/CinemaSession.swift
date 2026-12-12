@@ -123,7 +123,7 @@ final class CinemaSession: NSObject, ObservableObject {
             lastPlayback = state; onPlayback?(state)
         case "reaction", "whisper":
             guard let text = packet.text, text.count <= 500 else { return }
-            moments.append(RoomMoment(text: text, author: "Convidado")); capMoments()
+            moments.append(RoomMoment(text: text, author: isHost ? "Convidado" : "Anfitrião")); capMoments()
         default: break
         }
     }

@@ -19,7 +19,9 @@ struct ArcApp: App {
                     .preferredColorScheme(.dark)
                     .task {
                         app.configure(container.mainContext); addons.configure(container.mainContext)
-                        if !ProcessInfo.processInfo.arguments.contains("--ui-testing") { await addons.loadIfNeeded() }
+                        if ProcessInfo.processInfo.arguments.contains("--ui-testing") {
+                            addons.seedPreviewCatalog()
+                        } else { await addons.loadIfNeeded() }
                     }
             case .failure:
                 ContentUnavailableView("Não foi possível abrir os dados", systemImage: "externaldrive.badge.exclamationmark", description: Text("Fecha e volta a abrir a app. Os teus dados não foram apagados."))
