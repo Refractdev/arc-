@@ -188,8 +188,8 @@ final class AddonStore: ObservableObject {
             if onUpdate != nil { streamObservers[key]?[observerID] = nil }
             return result
         }
-        let task = Task { [weak self] in
-            guard let self else { return [] }
+        let task = Task<[StreamSource], Never> { [weak self] in
+            guard let self else { return [StreamSource]() }
             return await self.resolveStreams(item, videoID: videoID, key: key)
         }
         streamTasks[key] = task
