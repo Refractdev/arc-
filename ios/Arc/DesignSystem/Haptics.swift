@@ -14,7 +14,7 @@ enum Haptic {
         case .selection: return .selection
         case .light: return .impact(weight: .light)
         case .medium: return .impact(weight: .medium)
-        case .rigid: return .impact(weight: .rigid)
+        case .rigid: return .impact(weight: .heavy)
         case .success: return .success
         case .warning: return .warning
         case .error: return .error
