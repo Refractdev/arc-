@@ -14,7 +14,7 @@ struct AddonClient: Sendable {
     let transportURL: URL
     static let session: URLSession = {
         let c = URLSessionConfiguration.default
-        c.timeoutIntervalForRequest = 20; c.timeoutIntervalForResource = 30
+        c.timeoutIntervalForRequest = 10; c.timeoutIntervalForResource = 18
         c.urlCache = URLCache(memoryCapacity: 20_000_000, diskCapacity: 100_000_000)
         return URLSession(configuration: c)
     }()

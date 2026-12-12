@@ -14,6 +14,8 @@ struct SettingsScreen: View {
     @State private var error: String?
     @State private var clearCache = false
     @State private var apiKey = ""
+    @State private var frostURL = ""
+    @State private var frostStatus: String?
     var body: some View {
         Form {
             Section("Geral") {
@@ -70,6 +72,15 @@ struct SettingsScreen: View {
                 Button("Atualizar addons") { Task { await addons.load() } }.disabled(addons.isLoading)
                 if let message = addons.lastError { Text(message).font(.footnote).foregroundStyle(.secondary) }
             }
+            Section("FrostStream") {
+                SecureField("URL de acesso do manifest", text: $frostURL)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                Button("Validar e ativar FrostStream", systemImage: "checkmark.shield") { Task { await authenticateFrostStream() } }
+                    .disabled(installing || frostURL.isEmpty)
+                if let frostStatus { Text(frostStatus).font(.footnote).foregroundStyle(.secondary) }
+                Text("O URL de acesso é guardado no Porta-chaves e não é incluído no backup.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
             Section("Debrid e servidor") {
                 Picker("Fornecedor", selection: $app.preferences.debridProvider) { Text("Nenhum").tag("none"); Text("Real-Debrid").tag("realdebrid"); Text("TorBox").tag("torbox"); Text("AllDebrid").tag("alldebrid"); Text("Premiumize").tag("premiumize") }
                 SecureField("Chave API", text: $apiKey).textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -86,7 +97,7 @@ struct SettingsScreen: View {
                 NavigationLink("Catálogo de componentes") { KitCatalogScreen() }
             }
         }.navigationTitle("Definições").navigationBarTitleDisplayMode(.inline)
-        .onAppear { apiKey = SecureStore.read("debrid") }
+        .onAppear { apiKey = SecureStore.read("debrid"); frostURL = SecureStore.read("froststream.manifest") }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
             do {
                 let url = try result.get(); let access = url.startAccessingSecurityScopedResource(); defer { if access { url.stopAccessingSecurityScopedResource() } }
@@ -135,6 +146,15 @@ struct SettingsScreen: View {
             for addon in addons.addons where addon.manifest.id.lowercased().contains("torrentio") && addon.id != raw { addons.setEnabled(addon.id, enabled: false) }
             app.notify("Torrentio atualizado")
         } catch { self.error = "Não foi possível configurar o Torrentio. Verifica a chave e a ligação." }
+    }
+    private func authenticateFrostStream() async {
+        installing = true; defer { installing = false }
+        do {
+            try await addons.authenticateFrostStream(frostURL)
+            frostStatus = "Autenticação verificada. FrostStream está ativo."
+        } catch {
+            frostStatus = "Não foi possível validar o acesso. FrostStream continua desativado."
+        }
     }
 }
 func subtitleFontSize(_ size: String) -> CGFloat {

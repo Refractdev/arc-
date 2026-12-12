@@ -61,8 +61,8 @@ struct PrimaryPill: View {
         }
         .buttonStyle(.borderedProminent)
         .buttonBorderShape(.capsule)
-        .controlSize(.large)
-        .tint(.white)
+        .controlSize(.regular)
+        .tint(Theme.accent)
         .foregroundStyle(.black)
     }
 }

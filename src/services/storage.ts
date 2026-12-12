@@ -100,6 +100,21 @@ export const DEFAULT_ADDONS: AddonManifest[] = [
     enabled: true,
   },
   {
+    id: 'org.mrzed0.streaming',
+    name: 'MrZed0.com VidKing',
+    version: '1.2.0',
+    description: 'Catálogos e streams de filmes e séries.',
+    transportUrl: 'https://stemio.mrzed0.com/manifest.json',
+    resources: ['stream', 'catalog'],
+    types: ['movie', 'series'],
+    catalogs: [
+      { type: 'movie', id: 'vidking_popular_movies', name: 'VidKing: Popular Movies' },
+      { type: 'series', id: 'vidking_top_tv', name: 'VidKing: Top Rated TV' },
+    ],
+    enabled: true,
+    isOfficial: false,
+  },
+  {
     id: 'com.froststream',
     name: 'FrostStream',
     version: '2.4.0',
@@ -109,7 +124,7 @@ export const DEFAULT_ADDONS: AddonManifest[] = [
     resources: ['catalog', 'meta', 'stream'],
     types: ['movie', 'series', 'tv'],
     catalogs: [],
-    enabled: true,
+    enabled: false,
   },
   {
     id: 'pw.ers.netflix-catalog',
@@ -312,6 +327,17 @@ export async function getAddons(): Promise<AddonManifest[]> {
               await saveAddon(fenixFlix);
               addons.push(fenixFlix);
             }
+          }
+          const hasVidKing = addons.some((a) => a.id === 'org.mrzed0.streaming');
+          if (!hasVidKing) {
+            const vidKing = DEFAULT_ADDONS.find((a) => a.id === 'org.mrzed0.streaming');
+            if (vidKing) { await saveAddon(vidKing); addons.push(vidKing); }
+          }
+          const unauthenticatedFrost = addons.find((a) => a.id === 'com.froststream' && a.transportUrl === FROSTSTREAM_MANIFEST_URL && a.enabled);
+          if (unauthenticatedFrost) {
+            const disabled = { ...unauthenticatedFrost, enabled: false };
+            await saveAddon(disabled);
+            addons = addons.map((a) => a.id === disabled.id ? disabled : a);
           }
           const hasFrostStream = addons.some((a) => a.id === 'com.froststream');
           if (!hasFrostStream) {

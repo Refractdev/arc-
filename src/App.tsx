@@ -574,7 +574,6 @@ export default function App() {
           onWatchTogether={(item) => {
             setSelectedItem(null);
             switchTab('cinema');
-            void cinema.createRoom(item).then(() => switchTab('cinema')).catch((error) => showToast(error instanceof Error ? error.message : 'Could not create a room.', 'error'));
           }}
         />
       )}

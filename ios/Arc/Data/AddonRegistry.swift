@@ -6,6 +6,7 @@ enum AddonRegistry {
     static let torrentio = "https://torrentio.strem.fun/manifest.json"
     static let fenixFlix = "https://fenixflix.fenixhub.online/qualities=4k,1080p,720p,sd%7Caudio=dublado,legendado%7Ccatalogs=populares_movie,populares_series,sazonal_movie,episodios_novos%7Cfallback=1/manifest.json"
     static let frostStream = "https://froststream.cc/manifest.json"
+    static let vidKing = "https://stemio.mrzed0.com/manifest.json"
     static let streamingCatalogs = "https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club/manifest.json"
     static let openSubtitles = "https://opensubtitles-v3.strem.io/manifest.json"
 
@@ -15,7 +16,7 @@ enum AddonRegistry {
         cotonet,
         torrentio,
         fenixFlix,
-        frostStream,
+        vidKing,
         streamingCatalogs,
         openSubtitles,
     ].compactMap(URL.init(string:))

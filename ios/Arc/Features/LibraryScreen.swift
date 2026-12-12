@@ -5,8 +5,11 @@ struct LibraryScreen: View {
     @State private var tab = "saved"
     @State private var type = "all"
     @State private var sort = "recent"
+    @State private var search = ""
     private var items: [MetaPreview] {
-        let values = app.saved.filter { sort != "favorites" || $0.favorite }.map(\.media).filter { type == "all" || $0.type == type }
+        let values = app.saved.filter { sort != "favorites" || $0.favorite }.map(\.media)
+            .filter { type == "all" || $0.type == type }
+            .filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) }
         return sort == "name" ? values.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending } : values
     }
     var body: some View {
@@ -14,14 +17,16 @@ struct LibraryScreen: View {
             Picker("Biblioteca", selection: $tab) { Text("Guardados").tag("saved"); Text("Continuar").tag("progress"); Text("Histórico").tag("history") }.pickerStyle(.segmented).padding()
             if tab == "saved" {
                 ScrollView {
-                    VStack(spacing: 20) {
+                    VStack(spacing: 18) {
+                        TextField("Pesquisar na minha lista", text: $search)
+                            .textFieldStyle(.roundedBorder).padding(.horizontal, 20)
                         MediaTypePicker(selection: $type).padding(.horizontal, 20)
                         HStack {
                             Text("\(items.count) títulos").foregroundStyle(.secondary)
                             Spacer()
                             Picker("Ordenar", selection: $sort) { Text("Recentes").tag("recent"); Text("Nome").tag("name"); Text("Favoritos").tag("favorites") }.pickerStyle(.menu)
                         }.padding(.horizontal, 20)
-                        Button("Adicionar à lista", systemImage: "plus") { app.selection = .search }.buttonStyle(.bordered).tint(.white)
+                        Button("Descobrir títulos", systemImage: "plus") { app.selection = .search }.buttonStyle(.borderedProminent).tint(Theme.accent).buttonBorderShape(.capsule)
                         if items.isEmpty { empty } else { MediaGrid(items: items) }
                     }.padding(.bottom, 20)
                 }

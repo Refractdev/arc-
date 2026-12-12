@@ -12,7 +12,7 @@ struct CatalogRail: Identifiable {
 @MainActor
 final class AddonStore: ObservableObject {
     struct LoadedAddon: Identifiable {
-        var id: String { transportURL.absoluteString }
+        let id: String
         let transportURL: URL
         let manifest: AddonManifest
         var enabled: Bool
@@ -26,6 +26,7 @@ final class AddonStore: ObservableObject {
     private var context: ModelContext?
     private var didLoad = false
     private var streamCache: [String: (date: Date, items: [StreamSource])] = [:]
+    private var railGeneration = 0
     func configure(_ context: ModelContext) { self.context = context }
     func loadIfNeeded() async { if !didLoad { await load() } }
     func load() async {
@@ -34,27 +35,30 @@ final class AddonStore: ObservableObject {
         defer { isLoading = false; didLoad = true }
         do {
             var records = try context.fetch(FetchDescriptor<AddonRecord>(sortBy: [SortDescriptor(\.addedAt)]))
-            if !UserDefaults.standard.bool(forKey: "arc.addons.seeded") {
-                for url in AddonRegistry.defaultURLs where !records.contains(where: { $0.transportURL == url.absoluteString }) {
-                    let record = AddonRecord(transportURL: url.absoluteString, manifestData: Data())
-                    context.insert(record); records.append(record)
-                }
-                try context.save(); UserDefaults.standard.set(true, forKey: "arc.addons.seeded")
+            for url in AddonRegistry.defaultURLs where !records.contains(where: { $0.transportURL == url.absoluteString }) {
+                let record = AddonRecord(transportURL: url.absoluteString, manifestData: Data())
+                context.insert(record); records.append(record)
             }
+            UserDefaults.standard.set(true, forKey: "arc.addons.seeded")
             let urls = records.compactMap { URL(string: $0.transportURL) }
             let results = await withTaskGroup(of: (URL, AddonManifest?).self) { group in
-                for url in urls { group.addTask { (url, try? await AddonClient(transportURL: url).fetchManifest()) } }
+                for url in urls { group.addTask { (url, await Deadline.race(seconds: 6) { try? await AddonClient(transportURL: url).fetchManifest() }) } }
                 var result: [URL: AddonManifest] = [:]
-                for await (url, manifest) in group { result[url] = manifest }
+                for await (url, manifest) in group {
+                    result[url] = manifest
+                    if let manifest {
+                        result[url] = manifest
+                        self.publish(records: records, manifests: result)
+                        Task { @MainActor in await self.loadRails() }
+                    }
+                }
                 return result
             }
-            addons = records.compactMap { record in
-                guard let url = URL(string: record.transportURL) else { return nil }
-                let cached = try? JSONDecoder().decode(AddonManifest.self, from: record.manifestData)
-                guard let manifest = results[url] ?? cached else { return nil }
-                if let data = try? JSONEncoder().encode(manifest) { record.manifestData = data }
-                return LoadedAddon(transportURL: url, manifest: manifest, enabled: record.isEnabled)
+            for record in records {
+                guard let url = URL(string: record.transportURL), let manifest = results[url], let data = try? JSONEncoder().encode(manifest) else { continue }
+                record.manifestData = data
             }
+            publish(records: records, manifests: results.compactMapValues { $0 })
             try context.save()
             let failed = urls.filter { results[$0] == nil }
             unavailableURLs = records.filter { record in !addons.contains { $0.id == record.transportURL } }.map(\.transportURL)
@@ -62,13 +66,38 @@ final class AddonStore: ObservableObject {
             await loadRails()
         } catch { lastError = error.localizedDescription }
     }
+    private func publish(records: [AddonRecord], manifests: [URL: AddonManifest]) {
+        addons = records.compactMap { record in
+            guard let storedURL = URL(string: record.transportURL) else { return nil }
+            let cached = try? JSONDecoder().decode(AddonManifest.self, from: record.manifestData)
+            let isFrost = record.transportURL == AddonRegistry.frostStream
+            let authenticatedURL = isFrost ? URL(string: SecureStore.read("froststream.manifest")) : storedURL
+            guard let url = authenticatedURL, let manifest = manifests[storedURL] ?? cached, !isFrost || record.isEnabled else { return nil }
+            return LoadedAddon(id: storedURL.absoluteString, transportURL: url, manifest: manifest, enabled: record.isEnabled)
+        }
+    }
+    func authenticateFrostStream(_ rawURL: String) async throws {
+        guard let context else { throw AddonError.unavailable }
+        let url = try AddonClient.normalizedURL(rawURL)
+        guard url.host == "froststream.cc" else { throw AddonError.invalidURL }
+        let manifest = try await AddonClient(transportURL: url).fetchManifest()
+        let encoded = try JSONEncoder().encode(manifest)
+        let records = try context.fetch(FetchDescriptor<AddonRecord>())
+        if let record = records.first(where: { $0.transportURL == AddonRegistry.frostStream }) { record.manifestData = encoded; record.isEnabled = true }
+        else { context.insert(AddonRecord(transportURL: AddonRegistry.frostStream, manifestData: encoded, isEnabled: true)) }
+        try SecureStore.write(url.absoluteString, key: "froststream.manifest")
+        try context.save(); didLoad = false; await load()
+    }
     func loadRails() async {
+        railGeneration += 1
+        let generation = railGeneration
         let descriptors = addons.filter(\.enabled).flatMap { addon in
             addon.manifest.catalogs.filter { !$0.requiresSearch }.prefix(4).map {
                 CatalogRail(title: "\(addon.manifest.name) · \($0.displayName)", addonURL: addon.transportURL, catalog: $0)
             }
         }
-        rails = await withTaskGroup(of: (Int, CatalogRail).self) { group in
+        rails = []
+        await withTaskGroup(of: (Int, CatalogRail).self) { group in
             for (index, rail) in descriptors.enumerated() {
                 group.addTask {
                     var row = rail
@@ -78,8 +107,7 @@ final class AddonStore: ObservableObject {
                 }
             }
             var rows: [(Int, CatalogRail)] = []
-            for await row in group { rows.append(row) }
-            return rows.sorted { $0.0 < $1.0 }.map(\.1)
+            for await row in group { rows.append(row); if generation == railGeneration { rails = rows.sorted { $0.0 < $1.0 }.map(\.1) } }
         }
     }
     func install(_ raw: String) async throws {

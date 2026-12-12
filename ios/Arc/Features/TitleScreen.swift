@@ -48,6 +48,7 @@ struct TitleScreen: View {
                             .font(.subheadline.weight(.semibold))
                             .tint(.white)
                     }
+                    trailerSection
                     if !item.isSeries {
                         details
                     } else {
@@ -104,9 +105,23 @@ struct TitleScreen: View {
                 .first
             addons.prewarm(self.item, videoID: first?.id ?? self.item.id)
         }
-        .sheet(item: Binding(get: { trailer.map(TrailerIdentity.init) }, set: { trailer = $0?.id })) { identity in
-            TrailerScreen(videoID: identity.id)
-                .presentationDetents([.large])
+    }
+
+    @ViewBuilder private var trailerSection: some View {
+        if let trailerID {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Trailer").font(.title3.bold())
+                if trailer == trailerID {
+                    TrailerWebView(videoID: trailerID).frame(height: 220).clipShape(RoundedRectangle(cornerRadius: 16))
+                } else {
+                    Button { trailer = trailerID } label: {
+                        ZStack {
+                            AsyncPoster(url: item.backdropURL, width: 1200).frame(height: 160).clipped()
+                            Label("Reproduzir trailer", systemImage: "play.fill").font(.headline).padding(.horizontal, 16).padding(.vertical, 10).background(.regularMaterial, in: Capsule())
+                        }.clipShape(RoundedRectangle(cornerRadius: 16))
+                    }.buttonStyle(.plain)
+                }
+            }
         }
     }
 
@@ -176,9 +191,6 @@ struct TitleScreen: View {
 
             HStack(spacing: 22) {
                 actionButton(app.isSaved(item) ? "Guardado" : "Guardar", app.isSaved(item) ? "checkmark" : "plus") { app.toggleSave(item) }
-                if let trailerID {
-                    actionButton("Trailer", "play.rectangle") { trailer = trailerID }
-                }
                 actionButton("Sala", "person.2") {
                     app.roomTitle = item
                     app.selection = .cinema
