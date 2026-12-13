@@ -79,19 +79,16 @@ struct TitleScreen: View {
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                Button { dismiss() } label: {
-                    titleToolbarIcon("chevron.left")
-                }
-                .buttonStyle(.glass)
-                .buttonBorderShape(.circle)
+                Button("Voltar", systemImage: "chevron.left") { dismiss() }
+                .labelStyle(.iconOnly)
+                .tint(.white)
                 .accessibilityLabel("Voltar")
             }
             ToolbarItem(placement: .topBarTrailing) {
                 ShareLink(item: item.shareURL) {
-                    titleToolbarIcon("square.and.arrow.up")
+                    Image(systemName: "square.and.arrow.up")
                 }
-                .buttonStyle(.glass)
-                .buttonBorderShape(.circle)
+                .tint(.white)
                 .accessibilityLabel("Partilhar título")
             }
         }
@@ -116,14 +113,6 @@ struct TitleScreen: View {
             let credits = await SeriesCredits.fetch(imdbID: media.id)
             if !Task.isCancelled { castCredits = credits }
         }
-    }
-
-    private func titleToolbarIcon(_ symbol: String) -> some View {
-        Image(systemName: symbol)
-            .font(.system(size: 17, weight: .semibold))
-            .foregroundStyle(.white)
-            .frame(width: 44, height: 44)
-            .contentShape(Circle())
     }
 
     private var hero: some View {
