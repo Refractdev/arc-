@@ -14,6 +14,9 @@ enum TMDBMetadata {
         let release_date: String?
         let first_air_date: String?
         let popularity: Double?
+        let poster_path: String?
+        let backdrop_path: String?
+        let overview: String?
 
         var media: MetaPreview? {
             guard let title = title ?? name, let kind = media_type, ["movie", "tv"].contains(kind) else { return nil }
@@ -22,6 +25,9 @@ enum TMDBMetadata {
             item.originalLanguage = original_language
             item.released = release_date ?? first_air_date
             item.popularity = popularity
+            item.poster = poster_path.map { "https://image.tmdb.org/t/p/w780" + $0 }
+            item.background = backdrop_path.map { "https://image.tmdb.org/t/p/w1280" + $0 }
+            item.description = overview
             return item
         }
     }
@@ -44,13 +50,16 @@ enum TMDBMetadata {
             components.host = "api.themoviedb.org"
             components.path = query == nil ? "/3/trending/all/week" : "/3/search/multi"
             components.queryItems = [URLQueryItem(name: "language", value: language)]
+            if !token.contains(".") {
+                components.queryItems?.append(URLQueryItem(name: "api_key", value: token))
+            }
             if let query {
                 components.queryItems?.append(URLQueryItem(name: "query", value: query))
                 components.queryItems?.append(URLQueryItem(name: "include_adult", value: "false"))
             }
             guard let url = components.url else { return [] }
             var request = URLRequest(url: url)
-            request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+            if token.contains(".") { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
             guard let (data, response) = try? await AddonClient.session.data(for: request),
                   (response as? HTTPURLResponse)?.statusCode == 200 else { return [] }
             return (try? JSONDecoder().decode(Response.self, from: data).results.compactMap(\.media)) ?? []

@@ -23,7 +23,7 @@ struct SettingsScreen: View {
                 Picker("Idioma da app", selection: $app.preferences.interfaceLanguage) { Text("Português").tag("pt"); Text("English").tag("en") }
             }
             Section("Dados do catálogo") {
-                SecureField("Token de leitura TMDB", text: $tmdbToken).textInputAutocapitalization(.never).autocorrectionDisabled()
+                SecureField("Chave API ou token de leitura TMDB", text: $tmdbToken).textInputAutocapitalization(.never).autocorrectionDisabled()
                 Button("Guardar token") {
                     do {
                         try SecureStore.write(tmdbToken.trimmingCharacters(in: .whitespacesAndNewlines), key: TMDBMetadata.credential)

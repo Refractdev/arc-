@@ -59,5 +59,9 @@ extension MetaPreview {
         popularity = popularity ?? other.popularity
         year = year ?? other.year
         poster = poster ?? other.poster
+        background = background ?? other.background
+        logo = logo ?? other.logo
+        genres = genres ?? other.genres
+        description = description ?? other.description
     }
 }

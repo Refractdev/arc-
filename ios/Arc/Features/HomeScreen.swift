@@ -111,10 +111,6 @@ struct HomeFeed {
             let identity = (rail.catalog.id + " " + rail.title).lowercased()
             return ["popular", "populares", "trending", "top10", "top_10"].contains { identity.contains($0) }
         }
-        if popularRails.contains(where: { let identity = ($0.catalog.id + $0.title).lowercased(); return identity.contains("top10") || identity.contains("top_10") }) {
-            topMoviesTitle = "Top 10 filmes"
-            topSeriesTitle = "Top 10 séries"
-        }
         let popular = Set(popularRails.flatMap(\.items).map(\.key))
         let currentYear = Calendar.current.component(.year, from: .now)
         func current(_ item: MetaPreview) -> Bool {
@@ -139,6 +135,9 @@ struct HomeFeed {
             let recency = max(0.6, 1.0 - Date().timeIntervalSince(progress.updatedAt) / (60 * 60 * 24 * 45))
             for genre in progress.genres { genreAffinity[genre.lowercased(), default: 0] += max(0.25, progress.fraction) * 2.2 * recency }
         }
+        for saved in app.saved {
+            for genre in saved.genres { genreAffinity[genre.lowercased(), default: 0] += 0.6 }
+        }
         let preferredGenre = genreAffinity.max(by: { $0.value < $1.value })?.key
         if let preferredGenre, let display = all.flatMap({ $0.genres ?? [] }).first(where: { $0.caseInsensitiveCompare(preferredGenre) == .orderedSame }) {
             forYouTitle = "Mais de \(display) para ti"
@@ -158,7 +157,10 @@ struct HomeFeed {
         topSeries.removeAll { heroKeys.contains($0.key) }
         let featured = heroKeys.union(topMovies.map(\.key)).union(topSeries.map(\.key))
         let recommendations = discovery.filter { !featured.contains($0.key) }
-        forYou = Array(recommendations.sorted { score($0) > score($1) }.prefix(16))
+        forYou = Array(recommendations.sorted {
+            let left = score($0), right = score($1)
+            return left == right ? CatalogRanking.earlier($0, $1) : left > right
+        }.prefix(16))
         if genreAffinity.isEmpty { forYouTitle = "Descobrir" }
 
         let used = featured.union(forYou.map(\.key))
