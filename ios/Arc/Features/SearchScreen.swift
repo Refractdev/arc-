@@ -57,22 +57,6 @@ struct SearchScreen: View {
                     }
                     .padding(.horizontal, 20)
 
-                    SectionHeader(title: "Catálogos")
-                    ForEach(addons.rails) { rail in
-                        NavigationLink { CatalogScreen(rail: rail) } label: {
-                            HStack {
-                                Text(rail.title).foregroundStyle(.primary)
-                                Spacer()
-                                Text("\(rail.items.count)")
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                                Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.tertiary)
-                            }
-                            .padding(.vertical, 10)
-                            .padding(.horizontal, 20)
-                        }
-                        Divider().padding(.leading, 20)
-                    }
                 } else if searching {
                     ProgressView("A pesquisar…").frame(maxWidth: .infinity).padding(40)
                 } else if results.isEmpty {

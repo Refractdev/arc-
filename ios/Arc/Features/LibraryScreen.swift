@@ -14,30 +14,43 @@ struct LibraryScreen: View {
     }
     var body: some View {
         VStack(spacing: 0) {
-            Picker("Biblioteca", selection: $tab) { Text("Guardados").tag("saved"); Text("Continuar").tag("progress"); Text("Histórico").tag("history") }.pickerStyle(.segmented).padding()
+            Picker("Biblioteca", selection: $tab) { Text("Guardados").tag("saved"); Text("Continuar").tag("progress"); Text("Histórico").tag("history") }.pickerStyle(.segmented).padding(.horizontal, 20).padding(.vertical, 12)
             if tab == "saved" {
                 ScrollView {
-                    VStack(spacing: 18) {
-                        TextField("Pesquisar na minha lista", text: $search)
-                            .textFieldStyle(.roundedBorder).padding(.horizontal, 20)
+                    LazyVStack(alignment: .leading, spacing: 20) {
+                        HStack(spacing: 10) {
+                            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                            TextField("Pesquisar na minha lista", text: $search)
+                                .autocorrectionDisabled()
+                            if !search.isEmpty {
+                                Button { search = "" } label: { Image(systemName: "xmark.circle.fill") }
+                                    .accessibilityLabel("Limpar pesquisa")
+                            }
+                        }
+                        .padding(14)
+                        .background(.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 14))
+                        .padding(.horizontal, 20)
                         MediaTypePicker(selection: $type).padding(.horizontal, 20)
                         HStack {
                             Text("\(items.count) títulos").foregroundStyle(.secondary)
                             Spacer()
                             Picker("Ordenar", selection: $sort) { Text("Recentes").tag("recent"); Text("Nome").tag("name"); Text("Favoritos").tag("favorites") }.pickerStyle(.menu)
                         }.padding(.horizontal, 20)
-                        Button("Descobrir títulos", systemImage: "plus") { app.selection = .search }.buttonStyle(.borderedProminent).tint(Theme.accent).buttonBorderShape(.capsule)
-                        if items.isEmpty { empty } else { MediaGrid(items: items) }
+                        if items.isEmpty { empty.frame(maxWidth: .infinity).padding(.top, 32) } else { MediaGrid(items: items) }
                     }.padding(.bottom, 20)
                 }
             } else if tab == "progress" {
                 List {
                     ForEach(app.progress.filter { $0.fraction < 0.95 }) { item in
                         Button { app.selectedTitle = item.media } label: {
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text(item.name).foregroundStyle(.primary)
-                                ProgressView(value: item.fraction).tint(.white)
-                                Text("\(Int(item.position / 60)) de \(Int(item.duration / 60)) min").font(.caption).foregroundStyle(.secondary)
+                            HStack(spacing: 14) {
+                                AsyncPoster(url: item.poster.flatMap(URL.init(string:)), width: 300)
+                                    .frame(width: 70, height: 100).clipShape(RoundedRectangle(cornerRadius: 8))
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Text(item.name).font(.headline).foregroundStyle(.primary)
+                                    ProgressView(value: item.fraction).tint(.white)
+                                    Text("\(Int(item.position / 60)) de \(Int(item.duration / 60)) min").font(.caption).foregroundStyle(.secondary)
+                                }
                             }.padding(.vertical, 4)
                         }.swipeActions { Button("Remover", role: .destructive) { app.removeProgress(item) } }
                     }
