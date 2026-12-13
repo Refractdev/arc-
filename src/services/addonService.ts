@@ -818,9 +818,16 @@ export async function searchCatalogs(
       .trim();
     const normalizedQuery = normalizeSearchText(query);
     const queryTerms = normalizedQuery.split(/\s+/).filter(Boolean);
-    return Array.from(merged.values()).filter((item) =>
-      queryTerms.every((term) => normalizeSearchText(`${item.title} ${item.description || ''}`).includes(term))
-    );
+    const score = (item: MediaItem) => {
+      const title = normalizeSearchText(item.title);
+      if (title === normalizedQuery) return 3;
+      if (title.startsWith(normalizedQuery)) return 2;
+      const words = title.split(/\s+/);
+      return queryTerms.length > 0 && queryTerms.every((term) => words.includes(term)) ? 1 : 0;
+    };
+    return Array.from(merged.values())
+      .filter((item) => score(item) > 0)
+      .sort((a, b) => score(b) - score(a) || b.year - a.year || a.title.localeCompare(b.title));
   };
 
   await Promise.all(queries.map(async (request, index) => {
