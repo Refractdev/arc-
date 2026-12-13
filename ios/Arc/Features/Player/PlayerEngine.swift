@@ -63,11 +63,13 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     private var subtitleTask: Task<Void, Never>?
     private var selectTask: Task<Void, Never>?
     private var selectSourceTask: Task<Void, Never>?
-    private var stallTask: Task<Void, Never>?
     private var initialOffset = 0.0
     private var failed = Set<String>()
     private var attempts = 0
     private var resolvingSources = false
+    private var fallbackTask: Task<Void, Never>?
+    private var fallbackPending = false
+    private var playbackStarted = false
     private var preferences: Preferences?
     private var startedAt = Date()
     private let playbackLog = Logger(subsystem: "dev.refract.arc", category: "Playback")
@@ -93,6 +95,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
             Task { @MainActor in
                 guard let self, self.backend == .native else { return }
                 self.playing = player.timeControlStatus == .playing
+                if self.playing { self.playbackStarted = true }
                 guard player.currentItem != nil, self.receivedPlaybackTime || self.playing else { return }
                 self.loading = player.timeControlStatus == .waitingToPlayAtSpecifiedRate
             }
@@ -242,6 +245,9 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         selectTask?.cancel()
         selectTask = nil
         selectSourceTask?.cancel()
+        fallbackTask?.cancel()
+        fallbackTask = nil
+        fallbackPending = false
         stopPlayback(keepSourceList: false)
         self.preferences = preferences
         error = nil
@@ -254,6 +260,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         loading = true
         selectedSource = nil
         receivedPlaybackTime = false
+        playbackStarted = false
         initialOffset = max(0, resume)
         speed = Float(preferences.defaultPlaybackSpeed)
         fill = preferences.videoFit == "cover"
@@ -325,14 +332,23 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     }
 
     private func attemptFallback() {
-        if receivedPlaybackTime, position.isFinite, position > 0 {
+        if fallbackTask != nil {
+            fallbackPending = true
+            return
+        }
+        if playbackStarted, position.isFinite, position > 0 {
             initialOffset = position
         }
         selectTask?.cancel()
-        selectTask = Task { [weak self] in
+        fallbackTask = Task { [weak self] in
             guard let self else { return }
             self.switchingSource = true
             await self.playNext()
+            self.fallbackTask = nil
+            if self.fallbackPending {
+                self.fallbackPending = false
+                self.attemptFallback()
+            }
         }
     }
 
@@ -371,10 +387,9 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         loading = true
         playing = false
         receivedPlaybackTime = false
+        playbackStarted = false
         error = nil
         stopPlayback(keepSourceList: true)
-        scheduleStallWatchdog(source: source, attempt: attempt, seconds: source.playbackKind == .torrent ? 14 : 8)
-
         do {
             let url: URL
             switch source.playbackKind {
@@ -410,7 +425,6 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
             } else {
                 startNative(url: url)
             }
-            scheduleStallWatchdog(source: source, attempt: attempt, seconds: 10)
         } catch {
             guard !Task.isCancelled, attemptGeneration == attempt else { return }
             failed.insert(source.id)
@@ -545,18 +559,6 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
                 selectedSubtitle = option.name
                 break
             }
-        }
-    }
-
-    private func scheduleStallWatchdog(source: StreamSource, attempt: UUID, seconds: Int) {
-        stallTask?.cancel()
-        stallTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(seconds))
-            guard let self, !Task.isCancelled, self.attemptGeneration == attempt,
-                  !self.receivedPlaybackTime, !self.playing, self.selectedSource == source.id else { return }
-            self.attemptGeneration = UUID()
-            self.failed.insert(source.id)
-            self.attemptFallback()
         }
     }
 
@@ -698,11 +700,11 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
 
     private func markPlaybackProgress(at time: Double) {
         guard playing, time > 0, !receivedPlaybackTime else { return }
+        playbackStarted = true
         receivedPlaybackTime = true
         playbackLog.info("Playback clock advanced after \(Date().timeIntervalSince(self.startedAt), privacy: .public)s")
         loading = false
         switchingSource = false
-        stallTask?.cancel()
     }
 
     func stop() {
@@ -710,6 +712,9 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         attemptGeneration = UUID()
         selectTask?.cancel()
         selectSourceTask?.cancel()
+        fallbackTask?.cancel()
+        fallbackTask = nil
+        fallbackPending = false
         stopPlayback(keepSourceList: false)
         onTick?(position, duration)
         if let observer { player.removeTimeObserver(observer); self.observer = nil }
@@ -729,7 +734,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     private func stopPlayback(keepSourceList: Bool) {
         pendingNativeSeek = nil
         frameObservation?.invalidate(); frameObservation = nil
-        loadTask?.cancel(); subtitleTask?.cancel(); stallTask?.cancel()
+        loadTask?.cancel(); subtitleTask?.cancel()
         status?.invalidate(); status = nil
         if backend == .vlc { vlc.stop() } else { player.pause() }
         player.replaceCurrentItem(with: nil)
@@ -744,6 +749,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
             switch state {
             case .playing, .buffering:
                 playing = state == .playing
+                if state == .playing { playbackStarted = true }
                 loading = state == .buffering
                 if state == .playing {
                     if initialOffset > 0 {

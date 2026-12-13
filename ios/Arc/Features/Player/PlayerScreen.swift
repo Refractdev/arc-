@@ -120,10 +120,11 @@ struct PlayerScreen: View {
                 }
 
                 if engine.loading {
-                    ProgressView(engine.switchingSource ? "A tentar outra fonte…" : "A iniciar vídeo…")
+                    ProgressView()
+                        .controlSize(.small)
                         .tint(.white)
-                        .padding(12)
-                        .background(.ultraThinMaterial, in: Capsule())
+                        .padding(11)
+                        .background(.black.opacity(0.58), in: Circle())
                         .allowsHitTesting(false)
                 }
                 if let error = engine.error {
