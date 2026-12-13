@@ -79,18 +79,19 @@ struct TitleScreen: View {
         .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                Button("Voltar", systemImage: "chevron.left") { dismiss() }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.glass)
-                    .buttonBorderShape(.circle)
+                Button { dismiss() } label: {
+                    titleToolbarIcon("chevron.left")
+                }
+                .buttonStyle(.glass)
+                .buttonBorderShape(.circle)
+                .accessibilityLabel("Voltar")
             }
             ToolbarItem(placement: .topBarTrailing) {
                 ShareLink(item: item.shareURL) {
-                    Image(systemName: "square.and.arrow.up")
-                        .foregroundStyle(.white)
-                        .padding(10)
-                        .background(.ultraThinMaterial, in: Circle())
+                    titleToolbarIcon("square.and.arrow.up")
                 }
+                .buttonStyle(.glass)
+                .buttonBorderShape(.circle)
                 .accessibilityLabel("Partilhar título")
             }
         }
@@ -117,11 +118,20 @@ struct TitleScreen: View {
         }
     }
 
+    private func titleToolbarIcon(_ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 17, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: 44, height: 44)
+            .contentShape(Circle())
+    }
+
     private var hero: some View {
+        let poster = media.posterURL ?? item.posterURL
+        let artwork = poster ?? media.backdropURL ?? item.backdropURL
         VStack(alignment: .leading, spacing: 12) {
             ZStack(alignment: .bottomLeading) {
-                let artwork = media.posterURL ?? media.backdropURL ?? item.posterURL ?? item.backdropURL
-                AsyncPoster(url: artwork, blurredFill: true, width: 1200)
+                AsyncPoster(url: artwork, width: 1200)
                 LinearGradient(colors: [.clear, .clear, Theme.background], startPoint: .top, endPoint: .bottom)
                     .allowsHitTesting(false)
                 VStack(alignment: .leading, spacing: 8) {
@@ -133,7 +143,7 @@ struct TitleScreen: View {
                 .padding(.horizontal, 20)
                 .padding(.bottom, 4)
             }
-            .containerRelativeFrame(.vertical) { height, _ in min(max(height * 0.63, 320), 560) }
+            .aspectRatio(poster == nil ? 1.0 : 2.0 / 3.0, contentMode: .fit)
 
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 12) {
