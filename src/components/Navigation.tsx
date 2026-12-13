@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Home, Search, Bookmark, Settings, Clapperboard, Compass } from 'lucide-react';
 import { ArcLogo } from './ArcLogo';
+import { GlassIconButton } from './ArcControls';
 import { t, type InterfaceLanguage } from '../services/i18n';
 
 export type NavTab = 'home' | 'explore' | 'discover' | 'library' | 'cinema' | 'settings';
@@ -31,10 +32,25 @@ const DESKTOP_ITEMS: {
 ];
 
 const MOBILE_ITEMS = [
-  DESKTOP_ITEMS[0], DESKTOP_ITEMS[3],
-  { id: 'discover' as const, label: 'Search', icon: Search, fillable: false },
-  DESKTOP_ITEMS[2],
+  { id: 'home' as const, icon: 'home' as const },
+  { id: 'cinema' as const, icon: 'cinema' as const },
+  { id: 'discover' as const, icon: 'search' as const },
+  { id: 'library' as const, icon: 'library' as const },
 ];
+
+const MOBILE_LABELS: Record<InterfaceLanguage, Record<(typeof MOBILE_ITEMS)[number]['id'], string>> = {
+  en: { home: 'Home', cinema: 'Cinema', discover: 'Search', library: 'List' },
+  pt: { home: 'Início', cinema: 'Sala', discover: 'Pesquisar', library: 'Lista' },
+};
+
+const MobileTabIcon: React.FC<{ name: (typeof MOBILE_ITEMS)[number]['icon'] }> = ({ name }) => (
+  <svg viewBox="0 0 24 24" aria-hidden="true" className="arc-tab-svg">
+    {name === 'home' && <path d="M12 3.2 20.2 10.4c.5.5.5 1.3 0 1.8l-1.1 1.1c-.5.5-1.3.5-1.8 0L14.5 10.8V20a1.2 1.2 0 0 1-1.2 1.2h-4.6A1.2 1.2 0 0 1 7.5 20v-9.2l-2.8 2.5c-.5.5-1.3.5-1.8 0l-1.1-1.1c-.5-.5-.5-1.3 0-1.8L12 3.2Z" fill="currentColor" />}
+    {name === 'cinema' && <path d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm2 3v2h2V7H6Zm4 0v2h2V7h-2Zm4 0v2h2V7h-2Zm-8 4v2h2v-2H6Zm4 0v2h2v-2h-2Zm4 0v2h2v-2h-2Zm-8 4v2h2v-2H6Zm4 0v2h2v-2h-2Zm4 0v2h2v-2h-2Z" fill="currentColor" />}
+    {name === 'search' && <path fillRule="evenodd" clipRule="evenodd" d="M10.5 3.5a7 7 0 1 0 4.24 12.56l4.35 4.35a1.35 1.35 0 1 0 1.91-1.91l-4.35-4.35A7 7 0 0 0 10.5 3.5Zm-4.2 7a4.2 4.2 0 1 1 8.4 0 4.2 4.2 0 0 1-8.4 0Z" fill="currentColor" />}
+    {name === 'library' && <path d="M6.8 3.5h10.4a1.3 1.3 0 0 1 1.3 1.3v15.4l-6.5-3.8-6.5 3.8V4.8a1.3 1.3 0 0 1 1.3-1.3Z" fill="currentColor" />}
+  </svg>
+);
 
 export const Navigation: React.FC<NavigationProps> = ({
   currentTab,
@@ -126,50 +142,32 @@ export const Navigation: React.FC<NavigationProps> = ({
         </div>
       </header>
 
-      <header className="arc-mobile-header md:hidden">
-        <button type="button" onClick={() => onTabChange('home')} aria-label="arc home" className="arc-mobile-brand">
-          <ArcLogo size="md" showWordmark={false} /><span>arc</span>
-        </button>
-        <div className="arc-mobile-header-actions">
-          {mobileViewport && installAction}
-          <button type="button" className="arc-mobile-header-search" onClick={onSearch ?? (() => onTabChange('discover'))} aria-label={t(interfaceLanguage, 'Search')}>
-            <Search />
-          </button>
-          <button type="button" onClick={onOpenSettings ?? (() => onTabChange('settings'))} aria-label={t(interfaceLanguage, 'Settings')}>
-            <Settings />
-          </button>
+      {currentTab === 'home' && (
+        <div className="arc-mobile-hero-tools md:hidden">
+          <GlassIconButton
+            variant="settings"
+            onClick={onOpenSettings ?? (() => onTabChange('settings'))}
+            aria-label={t(interfaceLanguage, 'Settings')}
+          />
         </div>
-      </header>
+      )}
 
       {/* Mobile Bottom Tab Bar */}
       <nav aria-label={t(interfaceLanguage, 'Bottom Navigation')} className="md:hidden arc-tab-bar">
-        <div className="grid grid-cols-4 h-[58px] items-center px-1">
+        <div className="arc-tab-bar-grid">
           {MOBILE_ITEMS.map((item) => {
-            const Icon = item.icon;
             const active = currentTab === item.id;
             return (
               <button
                 key={item.id}
                 onClick={() => onTabChange(item.id)}
-                aria-label={t(interfaceLanguage, item.label)}
+                aria-label={MOBILE_LABELS[interfaceLanguage][item.id]}
                 aria-current={active ? 'page' : undefined}
                 className="arc-tab-item"
-                style={{
-                  color: active
-                    ? 'var(--color-text-primary)'
-                    : 'var(--color-tab-inactive)',
-                }}
               >
-                <Icon
-                  className="w-[26px] h-[26px] shrink-0"
-                  fill={active && item.fillable ? 'currentColor' : 'none'}
-                  strokeWidth={1.9}
-                />
-                <span
-                  className="arc-tab-label"
-                  style={{ fontWeight: active ? 600 : 500 }}
-                >
-                  {t(interfaceLanguage, item.label)}
+                <MobileTabIcon name={item.icon} />
+                <span className="arc-tab-label">
+                  {MOBILE_LABELS[interfaceLanguage][item.id]}
                 </span>
               </button>
             );

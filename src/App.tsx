@@ -87,19 +87,6 @@ export default function App() {
 
   const [featured, setFeatured] = useState<MediaItem[]>([]);
   const [homeSections, setHomeSections] = useState<CatalogSection[]>([]);
-  const genreArtwork = useMemo(() => {
-    const genres = ['Action', 'Adventure', 'Comedy', 'Drama', 'Sci-Fi', 'Horror', 'Thriller', 'Romance', 'Animation', 'Crime'];
-    const items = [...featured, ...homeSections.flatMap((section) => section.items)];
-    return Object.fromEntries(genres.map((genre) => {
-      const aliases: Record<string, string[]> = {
-        Action: ['action', 'action adventure'], Adventure: ['adventure', 'action adventure'],
-        'Sci-Fi': ['sci fi', 'science fiction'], Animation: ['animation', 'animated'], Thriller: ['thriller', 'suspense'],
-      };
-      const expected = aliases[genre] || [genre.toLocaleLowerCase()];
-      const match = items.find((item) => item.genres.some((itemGenre) => expected.includes(itemGenre.toLocaleLowerCase().replace(/[^a-z0-9]+/g, ' ').trim())));
-      return [genre, match];
-    })) as Record<string, MediaItem | undefined>;
-  }, [featured, homeSections]);
   const cinemaItems = useMemo(() => {
     const candidates = [...featured, ...homeSections.flatMap((section) => section.items)];
     return Array.from(new Map(candidates.map((item) => [`${item.type}:${item.id}`, item])).values());
@@ -481,6 +468,9 @@ export default function App() {
             onSelectUniverse={setSelectedUniverse}
             onBrowseSection={handleBrowseSection}
             onRemoveHistory={handleRemoveHistory}
+            library={library}
+            onToggleLibrary={handleToggleLibrary}
+            overlaysOpen={Boolean(selectedItem || selectedUniverse || playingItem)}
           />
         </div>}
 
@@ -508,7 +498,6 @@ export default function App() {
           <DiscoverScreen
             interfaceLanguage={settings.interfaceLanguage}
             addons={addons}
-            genreArtwork={genreArtwork}
             initialType={discoverType}
             onSelectItem={setSelectedItem}
             onPlayItem={(item) => startPlayback(item)}

@@ -1,9 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  X,
   Play,
-  Plus,
-  Check,
   User,
   ChevronDown,
   ChevronUp,
@@ -19,7 +16,8 @@ import {
 import { fetchMetaDetails, fetchRelatedMedia } from '../services/addonService';
 import { lockBodyScroll, unlockBodyScroll } from '../services/scrollLock';
 import { MediaImage } from './MediaImage';
-import { t, type InterfaceLanguage } from '../services/i18n';
+import { CircleButton, GlassIconButton, PrimaryButton, SecondaryPill, WatchTogetherButton } from './ArcControls';
+import { t, translateGenre, type InterfaceLanguage } from '../services/i18n';
 
 interface DetailsModalProps {
   interfaceLanguage: InterfaceLanguage;
@@ -59,6 +57,7 @@ export const DetailsModal: React.FC<DetailsModalProps> = ({
   const [synopsisExpanded, setSynopsisExpanded] = useState(false);
   const [logoError, setLogoError] = useState(false);
   const [activeDetailsTab, setActiveDetailsTab] = useState<'episodes' | 'related'>(item.type === 'movie' ? 'related' : 'episodes');
+  const [isCompact, setIsCompact] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches);
   const [shareLabel, setShareLabel] = useState(t(interfaceLanguage, 'Share'));
 
   const itemHistory = useMemo(
@@ -72,6 +71,14 @@ export const DetailsModal: React.FC<DetailsModalProps> = ({
     return () => {
       unlockBodyScroll();
     };
+  }, []);
+
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 767px)');
+    const update = () => setIsCompact(media.matches);
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
   }, []);
 
   useEffect(() => {
@@ -217,6 +224,20 @@ export const DetailsModal: React.FC<DetailsModalProps> = ({
     itemHistory?.season || activeSeason?.seasonNumber || undefined;
   const playEpisode =
     itemHistory?.episode || activeSeason?.episodes[0]?.episode || undefined;
+  const detailsTypeLabel = () => {
+    if (interfaceLanguage === 'pt') {
+      if (fullItem.type === 'movie') return 'Filme';
+      if (fullItem.type === 'series') return 'Série';
+      if (fullItem.type === 'anime') return 'Anime';
+      return 'Título';
+    }
+    if (fullItem.type === 'movie') return 'Movie';
+    if (fullItem.type === 'series') return 'Series';
+    if (fullItem.type === 'anime') return 'Anime';
+    return 'Title';
+  };
+  const showEpisodes = isCompact || activeDetailsTab === 'episodes';
+  const showRelated = isCompact || activeDetailsTab === 'related';
 
   const handleShare = async () => {
     const payload = {
@@ -311,15 +332,22 @@ export const DetailsModal: React.FC<DetailsModalProps> = ({
           {/* Top bar */}
           <div
             className="absolute inset-x-0 top-0 z-30 flex items-start justify-between px-4"
-            style={{ paddingTop: '12px' }}
+            style={{ paddingTop: 'max(12px, var(--safe-top))' }}
           >
-            <button
+            <GlassIconButton
+              variant="back"
               onClick={onClose}
-              className="arc-details-close arc-card-press"
-              aria-label={interfaceLanguage === 'pt' ? 'Fechar detalhes' : 'Close details'}
-            >
-              <X className="w-5 h-5" />
-            </button>
+              aria-label={interfaceLanguage === 'pt' ? 'Voltar' : 'Back'}
+            />
+            <div className="flex items-center gap-2">
+              {typeof navigator !== 'undefined' && (typeof navigator.share === 'function' || typeof navigator.clipboard?.writeText === 'function') && (
+                <GlassIconButton
+                  variant="share"
+                  onClick={handleShare}
+                  aria-label={shareLabel}
+                />
+              )}
+            </div>
           </div>
 
           {/* Logo, facts and actions sit over the artwork */}
@@ -362,52 +390,25 @@ export const DetailsModal: React.FC<DetailsModalProps> = ({
                 </span>
               )}
               {fullItem.seasons && fullItem.seasons.length > 0
-                ? <span>{`${fullItem.seasons.length} Season${fullItem.seasons.length > 1 ? 's' : ''}`}</span>
+                ? <span>{`${fullItem.seasons.length} ${interfaceLanguage === 'pt' ? (fullItem.seasons.length > 1 ? 'Temporadas' : 'Temporada') : (fullItem.seasons.length > 1 ? 'Seasons' : 'Season')}`}</span>
                 : fullItem.runtime ? <span>{fullItem.runtime}</span> : null}
             </div>
 
             <div className="md:flex md:items-center md:gap-4">
-              <button
-                type="button"
-                onClick={() => onPlay(fullItem, playSeason, playEpisode)}
-                className="arc-details-play arc-card-press"
-              >
-                <Play className="w-5 h-5 fill-current" />
+              <PrimaryButton onClick={() => onPlay(fullItem, playSeason, playEpisode)}>
+                <Play className="arc-ui-icon" aria-hidden="true" />
                 <span>
                   {itemHistory
                     ? itemHistory.season
-                      ? `Resume S${itemHistory.season} E${itemHistory.episode}`
-                      : 'Resume'
+                      ? `${interfaceLanguage === 'pt' ? 'Retomar T' : 'Resume S'}${itemHistory.season} E${itemHistory.episode}`
+                      : (interfaceLanguage === 'pt' ? 'Retomar' : 'Resume')
                     : t(interfaceLanguage, 'Play')}
                 </span>
-              </button>
+              </PrimaryButton>
 
-              <div className="flex items-center gap-6 mt-1 md:gap-7 md:mt-0">
-                {onWatchTogether && <button type="button" onClick={() => onWatchTogether(fullItem, playSeason, playEpisode)} className="arc-details-action arc-card-press min-w-[72px]">
-                  <UsersRound className="w-[22px] h-[22px]" />
-                  <span>{t(interfaceLanguage, 'Watch together')}</span>
-                </button>}
-                <button
-                  type="button"
-                  onClick={() => onToggleLibrary(fullItem)}
-                  className="arc-details-action arc-card-press min-w-[72px]"
-                >
-                  {isSaved ? (
-                    <Check className="w-[22px] h-[22px]" style={{ color: 'var(--color-accent)' }} />
-                  ) : (
-                    <Plus className="w-[22px] h-[22px]" />
-                  )}
-                  <span>{isSaved ? t(interfaceLanguage, 'In My List') : t(interfaceLanguage, 'My List')}</span>
-                </button>
-
-                {typeof navigator !== 'undefined' && (typeof navigator.share === 'function' || typeof navigator.clipboard?.writeText === 'function') && <button
-                  type="button"
-                  onClick={handleShare}
-                  className="arc-details-action arc-card-press min-w-[72px]"
-                >
-                  <Share2 className="w-[22px] h-[22px]" />
-                  <span>{shareLabel}</span>
-                </button>}
+              <div className="flex items-center gap-3 mt-3 md:gap-4 md:mt-0">
+                <CircleButton active={isSaved} onClick={() => onToggleLibrary(fullItem)} aria-label={isSaved ? t(interfaceLanguage, 'In My List') : t(interfaceLanguage, 'My List')} />
+                {onWatchTogether && <WatchTogetherButton onClick={() => onWatchTogether(fullItem, playSeason, playEpisode)} aria-label={t(interfaceLanguage, 'Watch together')} />}
               </div>
             </div>
 
@@ -427,26 +428,31 @@ export const DetailsModal: React.FC<DetailsModalProps> = ({
         >
           <section className="arc-details-mobile-summary" aria-label={fullItem.title}>
             {fullItem.logo && !logoError ? <img src={fullItem.logo} alt={fullItem.title} onError={() => setLogoError(true)} /> : <h1>{fullItem.title}</h1>}
-            <div className="arc-details-mobile-meta">
-              {(fullItem.releaseInfo || fullItem.year) && <span>{(fullItem.releaseInfo || String(fullItem.year)).replace(/[\s\-–—]+$/, '')}</span>}
-              {fullItem.rating != null && <span>{fullItem.rating.toFixed(1)}</span>}
-              {fullItem.genres.length > 0 && <span>{fullItem.genres.slice(0, 2).join(', ')}</span>}
-              {fullItem.seasons?.length ? <span>{`${fullItem.seasons.length} ${fullItem.seasons.length === 1 ? 'Season' : 'Seasons'}`}</span> : fullItem.runtime ? <span>{fullItem.runtime}</span> : null}
+            <div className="arc-details-mobile-meta arc-details-mobile-kicker">
+              <span>{[detailsTypeLabel(), ...fullItem.genres.slice(0, 2).map((genre) => translateGenre(interfaceLanguage, genre))].join(' · ')}</span>
+            </div>
+            <div className="arc-details-mobile-primary-actions">
+              <PrimaryButton onClick={() => onPlay(fullItem, playSeason, playEpisode)}>
+                <Play className="arc-ui-icon" aria-hidden="true" />
+                <span>
+                  {itemHistory
+                    ? itemHistory.season
+                      ? `${interfaceLanguage === 'pt' ? 'Retomar T' : 'Resume S'}${itemHistory.season} E${itemHistory.episode}`
+                      : (interfaceLanguage === 'pt' ? 'Retomar' : 'Resume')
+                    : t(interfaceLanguage, 'Play')}
+                </span>
+              </PrimaryButton>
+              <CircleButton active={isSaved} onClick={() => onToggleLibrary(fullItem)} aria-label={isSaved ? t(interfaceLanguage, 'In My List') : t(interfaceLanguage, 'My List')} />
+              {onWatchTogether && <WatchTogetherButton onClick={() => onWatchTogether(fullItem, playSeason, playEpisode)} aria-label={t(interfaceLanguage, 'Watch together')} />}
             </div>
             {fullItem.description && <div className="arc-details-mobile-description">
               <p className={synopsisExpanded ? '' : 'line-clamp-3'}>{fullItem.description}</p>
               {fullItem.description.length > 140 && <button type="button" onClick={() => setSynopsisExpanded((prev) => !prev)}>{synopsisExpanded ? (interfaceLanguage === 'pt' ? 'Menos' : 'Less') : (interfaceLanguage === 'pt' ? 'Mais' : 'More')}</button>}
             </div>}
-            <button type="button" onClick={() => onPlay(fullItem, playSeason, playEpisode)} className="arc-details-play arc-card-press"><Play className="w-5 h-5 fill-current" /><span>{itemHistory ? (itemHistory.season ? `Resume S${itemHistory.season} E${itemHistory.episode}` : 'Resume') : t(interfaceLanguage, 'Play')}</span></button>
-            <div className="arc-details-mobile-actions">
-              {onWatchTogether && <button type="button" onClick={() => onWatchTogether(fullItem, playSeason, playEpisode)}><span><UsersRound /></span>{t(interfaceLanguage, 'Watch together')}</button>}
-              <button type="button" onClick={() => onToggleLibrary(fullItem)}>
-                <span>{isSaved ? <Check style={{ color: 'var(--color-accent)' }} /> : <Plus />}</span>
-                {isSaved ? t(interfaceLanguage, 'In My List') : t(interfaceLanguage, 'My List')}
-              </button>
-              {typeof navigator !== 'undefined' && (typeof navigator.share === 'function' || typeof navigator.clipboard?.writeText === 'function') && (
-                <button type="button" onClick={handleShare}><span><Share2 /></span>{shareLabel}</button>
-              )}
+            <div className="arc-details-mobile-meta arc-details-mobile-facts">
+              {(fullItem.releaseInfo || fullItem.year) && <span>{(fullItem.releaseInfo || String(fullItem.year)).replace(/[\s\-–—]+$/, '')}</span>}
+              {fullItem.rating != null && <span>★ {fullItem.rating.toFixed(1)}</span>}
+              {!isSeriesLike && fullItem.runtime ? <span>{fullItem.runtime}</span> : null}
             </div>
           </section>
 
@@ -478,7 +484,7 @@ export const DetailsModal: React.FC<DetailsModalProps> = ({
                   className="mt-1.5 min-h-[32px] type-footnote font-semibold"
                   style={{ color: 'var(--color-text-primary)' }}
                 >
-                  {synopsisExpanded ? 'Less' : 'More'}
+                  {synopsisExpanded ? (interfaceLanguage === 'pt' ? 'Menos' : 'Less') : (interfaceLanguage === 'pt' ? 'Mais' : 'More')}
                 </button>
               )}
             </div>
@@ -571,7 +577,7 @@ export const DetailsModal: React.FC<DetailsModalProps> = ({
           )}
 
           {/* The manifest metadata model has no trailer collection, so only the one existing preview is shown above. */}
-          {activeDetailsTab === 'episodes' && <>
+          {showEpisodes && <>
           {/* Episodes Section (TV Series & Anime) */}
           {loadingMeta &&
           (!fullItem.seasons || fullItem.seasons.length === 0) &&
@@ -621,7 +627,7 @@ export const DetailsModal: React.FC<DetailsModalProps> = ({
                       setSelectedSeasonNum(Number(e.target.value));
                       setShowAllEpisodes(false);
                     }}
-                    aria-label="Select season"
+                    aria-label={t(interfaceLanguage, 'Select season')}
                     className="arc-season-select"
                   >
                     {fullItem.seasons.map((s) => (
@@ -729,9 +735,9 @@ export const DetailsModal: React.FC<DetailsModalProps> = ({
               {activeSeason.episodes.length > INITIAL_EPISODES_VISIBLE &&
                 (visibleEpisodes.length < activeSeason.episodes.length ||
                   showAllEpisodes) && (
-                  <button
+                  <SecondaryPill
                     onClick={() => setShowAllEpisodes((prev) => !prev)}
-                    className="arc-pill arc-pill-ghost arc-pill-compact w-full mt-3"
+                    className="w-full mt-3"
                   >
                     {showAllEpisodes ? (
                       <>
@@ -746,14 +752,14 @@ export const DetailsModal: React.FC<DetailsModalProps> = ({
                         </span>
                       </>
                     )}
-                  </button>
+                  </SecondaryPill>
                 )}
             </section>
           ) : null}
           </>}
 
           {/* More Like This: a 3-up grid, like the Netflix title page */}
-          {activeDetailsTab === 'related' && related.length > 0 && (
+          {showRelated && related.length > 0 && (
             <section className="arc-details-related" aria-label={interfaceLanguage === 'pt' ? 'Mais como este' : 'More Like This'}>
               <h2
                 className="type-title3 font-semibold mb-3"
@@ -800,7 +806,7 @@ export const DetailsModal: React.FC<DetailsModalProps> = ({
           )}
 
           {/* About: what Netflix keeps at the bottom of the title page */}
-          {activeDetailsTab === 'related' && (fullItem.director ||
+          {showRelated && (fullItem.director ||
             fullItem.writer ||
             (fullItem.cast && fullItem.cast.length > 0) ||
             fullItem.genres.length > 0) && (
@@ -809,13 +815,13 @@ export const DetailsModal: React.FC<DetailsModalProps> = ({
                 className="type-title3 font-semibold mb-3"
                 style={{ color: 'var(--color-text-primary)' }}
               >
-                About {fullItem.title}
+                {t(interfaceLanguage, 'About')} {fullItem.title}
               </h2>
               <dl className="space-y-2.5 type-footnote">
                 {fullItem.director && (
                   <div className="flex gap-2">
                     <dt style={{ color: 'var(--color-text-tertiary)' }}>
-                      Director
+                      {t(interfaceLanguage, 'Director')}
                     </dt>
                     <dd style={{ color: 'var(--color-text-secondary)' }}>
                       {fullItem.director}
@@ -825,7 +831,7 @@ export const DetailsModal: React.FC<DetailsModalProps> = ({
                 {fullItem.writer && (
                   <div className="flex gap-2">
                     <dt style={{ color: 'var(--color-text-tertiary)' }}>
-                      {isSeriesLike ? 'Creator' : 'Writer'}
+                      {t(interfaceLanguage, isSeriesLike ? 'Creator' : 'Writer')}
                     </dt>
                     <dd style={{ color: 'var(--color-text-secondary)' }}>
                       {fullItem.writer}
@@ -835,7 +841,7 @@ export const DetailsModal: React.FC<DetailsModalProps> = ({
                 {fullItem.cast && fullItem.cast.length > 0 && (
                   <div className="flex gap-2">
                     <dt className="shrink-0" style={{ color: 'var(--color-text-tertiary)' }}>
-                      Cast
+                      {t(interfaceLanguage, 'Cast')}
                     </dt>
                     <dd style={{ color: 'var(--color-text-secondary)' }}>
                       {fullItem.cast.slice(0, 6).join(', ')}
@@ -845,10 +851,10 @@ export const DetailsModal: React.FC<DetailsModalProps> = ({
                 {fullItem.genres.length > 0 && (
                   <div className="flex gap-2">
                     <dt style={{ color: 'var(--color-text-tertiary)' }}>
-                      Genres
+                      {t(interfaceLanguage, 'Genres')}
                     </dt>
                     <dd style={{ color: 'var(--color-text-secondary)' }}>
-                      {fullItem.genres.join(', ')}
+                      {fullItem.genres.map((genre) => translateGenre(interfaceLanguage, genre)).join(', ')}
                     </dd>
                   </div>
                 )}

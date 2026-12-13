@@ -7,7 +7,6 @@ import {
   Plus,
   Trash2,
   ChevronRight,
-  ChevronLeft,
   ChevronDown,
   ChevronUp,
   Info,
@@ -35,6 +34,7 @@ import {
   exportArcBackup,
 } from '../services/storage';
 import { t } from '../services/i18n';
+import { GlassIconButton, PrimaryButton, SecondaryPill } from './ArcControls';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -254,7 +254,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       debridKey,
       serverUrl
     );
-    notify('Source configuration saved');
+    notify(t(settings.interfaceLanguage, 'Source configuration saved'));
   };
 
   const handleClearCache = async () => {
@@ -264,7 +264,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
     await clearCatalogCache();
     setClearingCache(false);
     setCacheCleared(true);
-    notify('Catalog cache cleared');
+    notify(t(settings.interfaceLanguage, 'Catalog cache cleared'));
     setTimeout(() => setCacheCleared(false), 2500);
   };
 
@@ -296,11 +296,9 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
       }}
     >
       {/* Header */}
-      <div className="flex items-center justify-between pt-4 md:pt-0 mb-1">
+      <div className="flex items-center justify-between pt-4 md:pt-0 mb-2">
         <div className="flex items-center gap-3">
-          <button type="button" onClick={onBack} aria-label={settings.interfaceLanguage === 'pt' ? 'Voltar' : 'Back'} className="arc-settings-entry">
-            <ChevronLeft className="w-5 h-5" />
-          </button>
+          <GlassIconButton variant="back" onClick={onBack} aria-label={t(settings.interfaceLanguage, 'Back')} />
           <h1 className="type-large-title font-bold">{t(settings.interfaceLanguage, 'Settings')}</h1>
         </div>
       </div>
@@ -906,15 +904,14 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 className="flex-1 min-w-0 min-h-[40px] bg-transparent type-subheadline focus:outline-none"
                 style={{ color: 'var(--color-text-primary)' }}
               />
-              <button
+              <SecondaryPill
                 type="submit"
                 disabled={installingAddon || !manifestUrl.trim()}
-                className="min-h-[44px] px-3 inline-flex items-center gap-1.5 type-subheadline font-semibold disabled:opacity-40 shrink-0"
-                style={{ color: 'var(--color-text-primary)' }}
+                className="shrink-0"
               >
                 <Plus className="w-4 h-4" />
                 <span>{installingAddon ? t(settings.interfaceLanguage, 'Adding') : t(settings.interfaceLanguage, 'Install')}</span>
-              </button>
+              </SecondaryPill>
             </div>
 
             {addonError && (
@@ -979,7 +976,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                     <span>{t(settings.interfaceLanguage, 'Cleared')}</span>
                   </>
                 ) : clearingCache ? (
-                  'Clearing...'
+                  t(settings.interfaceLanguage, 'Clearing...')
                 ) : (
                   t(settings.interfaceLanguage, 'Catalogs')
                 )}
@@ -1055,7 +1052,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                   className="pl-[56px] pr-4 pb-3 pt-1 type-caption leading-relaxed"
                   style={{ color: 'var(--color-text-secondary)' }}
                 >
-                  arc is an iOS-first personal streaming PWA. Your library, watch progress, and preferences stay locally on your device in IndexedDB, powered by declarative Stremio JSON addons.
+                  {t(settings.interfaceLanguage, 'arc is an iOS-first personal streaming PWA. Your library, watch progress, and preferences stay locally on your device in IndexedDB, powered by declarative Stremio JSON addons.')}
                 </div>
               )}
             </div>
@@ -1132,13 +1129,12 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
                 <span>{t(settings.interfaceLanguage, '2. Choose Add to Home Screen.')}</span>
               </div>
             </div>
-            <button
-              type="button"
+            <PrimaryButton
               onClick={() => setShowIOSGuide(false)}
-              className="arc-pill arc-pill-primary w-full"
+              className="w-full"
             >
               {t(settings.interfaceLanguage, 'Done')}
-            </button>
+            </PrimaryButton>
           </div>
         </div>
       )}

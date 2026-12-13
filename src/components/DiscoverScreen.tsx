@@ -6,7 +6,14 @@ import {
   ArrowUpDown,
   Compass,
   ChevronRight,
-  Settings as SettingsIcon,
+  Clapperboard,
+  Laugh,
+  Drama,
+  Rocket,
+  Ghost,
+  Heart,
+  Popcorn,
+  Fingerprint,
 } from 'lucide-react';
 import { AddonManifest, MediaItem } from '../types';
 import {
@@ -17,6 +24,7 @@ import {
 } from '../services/addonService';
 import { CINEMETA_URL, getSearchHistory } from '../services/storage';
 import { MediaImage } from './MediaImage';
+import { GlassIconButton, PrimaryButton, SecondaryPill } from './ArcControls';
 import { t, type InterfaceLanguage } from '../services/i18n';
 
 interface DiscoverScreenProps {
@@ -27,7 +35,6 @@ interface DiscoverScreenProps {
   onPlayItem: (item: MediaItem) => void;
   onRecordSearch?: (query: string) => void;
   onOpenSettings?: () => void;
-  genreArtwork?: Record<string, MediaItem | undefined>;
 }
 
 type CatalogMode = 'top' | 'imdbRating' | 'year';
@@ -63,6 +70,32 @@ const GENRE_TILES = [
   'Crime',
 ];
 
+const GENRE_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
+  Action: Clapperboard,
+  Adventure: Compass,
+  Comedy: Laugh,
+  Drama: Drama,
+  'Sci-Fi': Rocket,
+  Horror: Ghost,
+  Thriller: Search,
+  Romance: Heart,
+  Animation: Popcorn,
+  Crime: Fingerprint,
+};
+
+const GENRE_ART: Record<string, string> = {
+  Action: 'linear-gradient(135deg,#7f1d1d 0%,#dc2626 52%,#f97316 100%)',
+  Adventure: 'linear-gradient(135deg,#134e4a 0%,#0f766e 55%,#22c55e 100%)',
+  Comedy: 'linear-gradient(135deg,#713f12 0%,#eab308 58%,#fde047 100%)',
+  Drama: 'linear-gradient(135deg,#312e81 0%,#6366f1 56%,#c084fc 100%)',
+  'Sci-Fi': 'linear-gradient(135deg,#0c4a6e 0%,#0284c7 55%,#67e8f9 100%)',
+  Horror: 'linear-gradient(135deg,#1c1917 0%,#44403c 55%,#a8a29e 100%)',
+  Thriller: 'linear-gradient(135deg,#111827 0%,#334155 58%,#94a3b8 100%)',
+  Romance: 'linear-gradient(135deg,#881337 0%,#e11d48 56%,#fda4af 100%)',
+  Animation: 'linear-gradient(135deg,#7c2d12 0%,#f97316 56%,#fde68a 100%)',
+  Crime: 'linear-gradient(135deg,#1e293b 0%,#475569 55%,#cbd5e1 100%)',
+};
+
 export const DiscoverScreen: React.FC<DiscoverScreenProps> = ({
   interfaceLanguage,
   addons,
@@ -70,7 +103,6 @@ export const DiscoverScreen: React.FC<DiscoverScreenProps> = ({
   onSelectItem,
   onRecordSearch,
   onOpenSettings,
-  genreArtwork = {},
 }) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const [searchFocused, setSearchFocused] = useState(false);
@@ -83,6 +115,7 @@ export const DiscoverScreen: React.FC<DiscoverScreenProps> = ({
   const [selectedCustomCatalog, setSelectedCustomCatalog] =
     useState<string>('cinemeta');
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
+  const [genreArtwork, setGenreArtwork] = useState<Record<string, string>>({});
 
   const [results, setResults] = useState<MediaItem[]>([]);
   const [visibleRecommendedCount, setVisibleRecommendedCount] = useState(10);
@@ -108,6 +141,38 @@ export const DiscoverScreen: React.FC<DiscoverScreenProps> = ({
   useEffect(() => {
     setVisibleRecommendedCount(10);
   }, [query, contentType, selectedGenre, catalogMode, selectedCustomCatalog]);
+
+  useEffect(() => {
+    let alive = true;
+    const loadGenreArtwork = async () => {
+      const used = new Set<string>();
+      const next: Record<string, string> = {};
+      await Promise.all(
+        GENRE_TILES.map(async (genre) => {
+          const cached = getCatalogPageCachedSync(CINEMETA_URL, 'movie', 'top', { genre }) || [];
+          const list = cached.length > 0
+            ? cached
+            : await fetchCatalogPage(CINEMETA_URL, 'movie', 'top', { genre, sourceName: 'Cinemeta' }).catch(() => []);
+          const pick = list.find((item) => {
+            const url = item.background || item.poster;
+            return Boolean(url) && !used.has(url);
+          });
+          const art = pick?.background || pick?.poster;
+          if (art) {
+            used.add(art);
+            next[genre] = art;
+          }
+        })
+      );
+      if (alive && Object.keys(next).length > 0) {
+        setGenreArtwork(next);
+      }
+    };
+    void loadGenreArtwork();
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   // Refresh recent searches whenever the field is focused.
   useEffect(() => {
@@ -381,22 +446,21 @@ export const DiscoverScreen: React.FC<DiscoverScreenProps> = ({
           >
             {t(interfaceLanguage, 'Discover')}
           </h1>
-          <button type="button" onClick={onOpenSettings} aria-label={t(interfaceLanguage, 'Settings')} className="arc-settings-entry md:hidden">
-            <SettingsIcon className="w-5 h-5" />
-          </button>
+          <GlassIconButton
+            variant="settings"
+            className="md:hidden"
+            onClick={onOpenSettings}
+            aria-label={t(interfaceLanguage, 'Settings')}
+          />
         </div>
 
         <div
-          className="flex items-center max-w-2xl mb-3 transition-colors"
+          className="arc-search-pill flex items-center max-w-2xl mb-3 transition-colors"
           style={{
             backgroundColor: 'var(--color-surface-2)',
             borderRadius: 'var(--radius-pill)',
             padding: '0 16px',
             minHeight: '46px',
-            border: searchFocused
-              ? '1px solid var(--color-accent)'
-              : '0.5px solid var(--color-separator)',
-            boxShadow: searchFocused ? '0 0 0 2px var(--color-accent-soft)' : 'none',
           }}
         >
           <Search
@@ -484,31 +548,34 @@ export const DiscoverScreen: React.FC<DiscoverScreenProps> = ({
                 {t(interfaceLanguage, 'Browse by Genre')}
               </h2>
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5">
-                {GENRE_TILES.map((genre) => (
-                  genreArtwork[genre] &&
+                {GENRE_TILES.map((genre) => {
+                  const GenreIcon = GENRE_ICONS[genre] || Compass;
+                  const artworkUrl = genreArtwork[genre];
+                  return (
                     <button
                       key={genre}
                       type="button"
                       onClick={() => handleGenreTile(genre)}
                       aria-pressed={selectedGenre === genre}
                       aria-label={`${interfaceLanguage === 'pt' ? 'Explorar' : 'Browse'} ${t(interfaceLanguage, genre)}`}
-                      className="arc-discover-genre-card relative aspect-[16/9] overflow-hidden text-left arc-card-press focus:outline-none"
+                      className="arc-genre-tile arc-card-press focus:outline-none"
                       style={{
-                        borderRadius: 'var(--radius-sm)',
-                        backgroundColor: 'var(--color-surface-1)',
-                        border: selectedGenre === genre ? '1px solid var(--color-accent)' : '0.5px solid var(--color-separator)',
+                        border: selectedGenre === genre ? '1px solid var(--color-accent)' : '1px solid rgba(255,255,255,.10)',
                       }}
                     >
-                      <MediaImage src={genreArtwork[genre]?.background || genreArtwork[genre]?.poster} fallbackSrc={genreArtwork[genre]?.poster} mediaId={genreArtwork[genre]?.id} mediaType={genreArtwork[genre]?.type} alt="" fallbackTitle={genreArtwork[genre]?.title} className="absolute inset-0 h-full w-full object-cover" />
-                      <span className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" aria-hidden="true" />
-                      <span
-                        className="absolute inset-x-3 bottom-3 type-subheadline font-semibold"
-                        style={{ color: '#fff' }}
-                      >
-                        {t(interfaceLanguage, genre)}
+                      <span className="arc-genre-art" style={{ background: GENRE_ART[genre] || 'linear-gradient(135deg,#27272a,#3f3f46)' }} aria-hidden="true">
+                        {artworkUrl && (
+                          <img src={artworkUrl} alt="" loading="lazy" referrerPolicy="no-referrer" className="arc-genre-bg-img" />
+                        )}
+                        <GenreIcon className="arc-genre-icon" />
+                      </span>
+                      <span className="arc-genre-label">
+                        <strong>{t(interfaceLanguage, genre)}</strong>
+                        <small>{interfaceLanguage === 'pt' ? 'Explorar' : 'Browse'}</small>
                       </span>
                     </button>
-                ))}
+                  );
+                })}
               </div>
             </section>
 
@@ -698,12 +765,9 @@ export const DiscoverScreen: React.FC<DiscoverScreenProps> = ({
             >
               {interfaceLanguage === 'pt' ? 'Experimenta alterar a pesquisa, o tipo ou o género.' : 'Try adjusting your search query, type, or genre.'}
             </p>
-            <button
-              onClick={resetAllFilters}
-              className="arc-pill arc-pill-primary arc-pill-compact"
-            >
+            <PrimaryButton onClick={resetAllFilters}>
               {interfaceLanguage === 'pt' ? 'Limpar filtros' : 'Clear Filters'}
-            </button>
+            </PrimaryButton>
           </div>
         ) : (
           <>
@@ -735,7 +799,7 @@ export const DiscoverScreen: React.FC<DiscoverScreenProps> = ({
 
             {!query.trim() && (hasMore || results.length > visibleRecommendedCount) && (
               <div className="mt-6 mb-4 flex justify-center">
-                <button
+                <SecondaryPill
                   onClick={() => {
                     if (results.length > visibleRecommendedCount) {
                       setVisibleRecommendedCount((count) => count + 10);
@@ -744,10 +808,9 @@ export const DiscoverScreen: React.FC<DiscoverScreenProps> = ({
                     }
                   }}
                   disabled={loadingMore}
-                  className="arc-pill arc-pill-ghost"
                 >
                   <span>{t(interfaceLanguage, loadingMore ? 'Loading...' : results.length > visibleRecommendedCount ? 'Show More' : 'Load More')}</span>
-                </button>
+                </SecondaryPill>
               </div>
             )}
           </>

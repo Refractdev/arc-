@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUpDown, Bookmark, Compass, Play, Search, Settings as SettingsIcon, Trash2, X } from 'lucide-react';
+import { ArrowUpDown, Bookmark, Compass, Play, Search, Trash2, X } from 'lucide-react';
 import { LibraryEntry, MediaItem, WatchHistoryItem } from '../types';
 import { MediaImage } from './MediaImage';
+import { GlassIconButton, PrimaryButton } from './ArcControls';
 import type { InterfaceLanguage } from '../services/i18n';
 
 interface LibraryScreenProps {
@@ -83,7 +84,7 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
     <div className="arc-library-empty">
       <Bookmark aria-hidden="true" />
       <h3>{title}</h3><p>{message}</p>
-      {onBrowseDiscover && <button type="button" className="arc-pill arc-pill-primary" onClick={onBrowseDiscover}><Compass aria-hidden="true" />{pt ? 'Descobrir títulos' : 'Discover Titles'}</button>}
+      {onBrowseDiscover && <PrimaryButton onClick={onBrowseDiscover}><Compass className="arc-ui-icon" aria-hidden="true" /><span>{pt ? 'Descobrir títulos' : 'Discover Titles'}</span></PrimaryButton>}
     </div>
   );
 
@@ -101,7 +102,14 @@ export const LibraryScreen: React.FC<LibraryScreenProps> = ({
         <div><span className="arc-library-kicker">{pt ? 'A TUA COLEÇÃO' : 'YOUR COLLECTION'}</span><h1 className="type-large-title font-bold">{pt ? 'A minha lista' : 'My List'}</h1><p>{pt ? 'Guardados neste dispositivo' : 'Saved on this device'}</p></div>
         <div className="flex items-center gap-2">
           {activeSection === 'saved' && <button type="button" className={`arc-library-sort ${sortByTitle ? 'is-active' : ''}`} onClick={() => setSortByTitle((sort) => !sort)} aria-label={pt ? `Ordenar por ${sortByTitle ? 'mais recentes' : 'título'}` : `Sort by ${sortByTitle ? 'recently added' : 'title'}`} aria-pressed={sortByTitle}><ArrowUpDown /><span>{sortByTitle ? (pt ? 'A–Z' : 'A–Z') : (pt ? 'Recentes' : 'Recent')}</span></button>}
-          <button type="button" onClick={onOpenSettings} aria-label={pt ? 'Definições' : 'Settings'} className="arc-settings-entry md:hidden"><SettingsIcon /></button>
+          {onOpenSettings && (
+            <GlassIconButton
+              variant="settings"
+              className="md:hidden"
+              onClick={onOpenSettings}
+              aria-label={pt ? 'Definições' : 'Settings'}
+            />
+          )}
         </div>
       </header>
       <div className="arc-mylist-tabs" role="tablist" aria-label={pt ? 'Secções da lista' : 'List sections'}>

@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUpRight, Check, Clapperboard, Copy, DoorOpen, Film, Link2, MessageCircle, Popcorn, RefreshCw, Search, Send, Ticket, Users } from 'lucide-react';
+import { Check, Clapperboard, Copy, DoorOpen, Film, Link2, MessageCircle, Popcorn, RefreshCw, Search, Send, Share2, Ticket, Users } from 'lucide-react';
 import type { MediaItem } from '../types';
 import { t, type InterfaceLanguage } from '../services/i18n';
 import { MediaImage } from './MediaImage';
+import { AccentButton, SecondaryPill } from './ArcControls';
 import { useCinemaRoom } from './CinemaRoomProvider';
 import type { CinemaRoomSnapshot } from '../services/cinemaRoom';
 
@@ -14,9 +15,9 @@ interface CinemaRoomScreenProps {
 }
 
 const EN = {
-  title: 'Cinema Room', subtitle: 'No account. Two screens. One shared moment.',
-  choose: 'Choose a title', searchTitles: 'Search your catalog', noTitleMatches: 'No titles match this search.', create: 'Create room', join: 'Join with a code',
-  code: '12-character room code', open: 'Continue', empty: 'Choose a title for your screening.', roomNotice: 'The host must keep this tab open while you watch together.',
+  title: 'Cinema', subtitle: 'One room. The same story.',
+  choose: 'Choose a film', searchTitles: 'Search your catalog', noTitleMatches: 'No titles match this search.', create: 'Create room', join: 'Join with a code',
+  code: 'Room code', open: 'Join', empty: 'The film for this session', roomNotice: 'The host must keep this tab open while you watch together.',
   invite: 'Your ticket', share: 'Share invite', copy: 'Copy link', copied: 'Copied',
   lobby: 'The room is ready when both seats are ready.', seats: 'Seats', ready: 'Ready & prepare', notReady: 'Waiting',
   preparing: 'Preparing your source…', start: 'Both seats are ready. Starting together.', online: 'online', offline: 'offline',
@@ -30,9 +31,9 @@ const EN = {
   changeTitle: 'Change title', titleChanged: 'Title updated. Both seats need to prepare the new selection.', readyToPlay: 'Ready to play', buffering: 'Buffering',
 };
 const PT: typeof EN = {
-  title: 'Sala de Cinema', subtitle: 'Sem conta. Dois ecrãs. O mesmo momento.',
-  choose: 'Escolhe um título', searchTitles: 'Pesquisar no catálogo', noTitleMatches: 'Não há títulos com esta pesquisa.', create: 'Criar sala', join: 'Entrar com código',
-  code: 'Código da sala com 12 caracteres', open: 'Continuar', empty: 'Escolhe um título para a sessão.', roomNotice: 'O anfitrião tem de manter este separador aberto durante a sessão.',
+  title: 'Sala', subtitle: 'Uma sala. A mesma história.',
+  choose: 'Escolher filme', searchTitles: 'Pesquisar no catálogo', noTitleMatches: 'Não há títulos com esta pesquisa.', create: 'Criar sala', join: 'Entrar com código',
+  code: 'Código da sala', open: 'Entrar', empty: 'O filme desta sessão', roomNotice: 'O anfitrião tem de manter este separador aberto durante a sessão.',
   invite: 'O teu bilhete', share: 'Partilhar convite', copy: 'Copiar ligação', copied: 'Copiado',
   lobby: 'A sala começa quando os dois lugares estiverem prontos.', seats: 'Lugares', ready: 'Pronto e preparar', notReady: 'À espera',
   preparing: 'A preparar a tua fonte…', start: 'Os dois lugares estão prontos. A começar em conjunto.', online: 'ligado', offline: 'desligado',
@@ -45,6 +46,14 @@ const PT: typeof EN = {
   preparingPlayer: 'Abre o leitor e mantém esta sala pronta nos dois dispositivos.', connectionLost: 'A sincronização pausou. A reprodução fica local até voltar a ligar.',
   changeTitle: 'Alterar título', titleChanged: 'Título atualizado. Os dois lugares têm de preparar a nova escolha.', readyToPlay: 'Pronto para reproduzir', buffering: 'A carregar',
 };
+
+function normalizeRoomCode(value: string) {
+  return value.toUpperCase().replace(/[^A-F0-9]/g, '').slice(0, 12);
+}
+function formatRoomCode(value: string) {
+  const raw = normalizeRoomCode(value);
+  return raw.replace(/(.{4})(?=.)/g, '$1-');
+}
 
 function makeMediaItem(snapshot: CinemaRoomSnapshot['room']['title']): MediaItem {
   return {
@@ -66,7 +75,7 @@ export const CinemaRoomScreen: React.FC<CinemaRoomScreenProps> = ({ language, it
   const [selectedSeason, setSelectedSeason] = useState(1);
   const [selectedEpisode, setSelectedEpisode] = useState(1);
   const deepLinkCode = useRef(new URLSearchParams(window.location.search).get('room') || '');
-  const [code, setCode] = useState(() => deepLinkCode.current.toUpperCase());
+  const [code, setCode] = useState(() => normalizeRoomCode(deepLinkCode.current));
   const [titleQuery, setTitleQuery] = useState('');
   const [busy, setBusy] = useState(false);
   const [localError, setLocalError] = useState('');
@@ -104,7 +113,7 @@ export const CinemaRoomScreen: React.FC<CinemaRoomScreenProps> = ({ language, it
     if (!ticketCode || joinedFromLink.current || (cinema.room && cinema.room.room.join_code === ticketCode.toUpperCase())) return;
     joinedFromLink.current = true;
     setBusy(true);
-    void cinema.joinByCode(ticketCode).catch((error) => setLocalError(error instanceof Error ? error.message : copy.error)).finally(() => setBusy(false));
+    void cinema.joinByCode(normalizeRoomCode(ticketCode)).catch((error) => setLocalError(error instanceof Error ? error.message : copy.error)).finally(() => setBusy(false));
   }, [cinema.room, cinema.joinByCode, copy.error]);
 
   useEffect(() => {
@@ -144,6 +153,7 @@ export const CinemaRoomScreen: React.FC<CinemaRoomScreenProps> = ({ language, it
     });
   };
   const join = () => guarded(() => cinema.joinByCode(code));
+  const selectedYearOrType = selected ? (selected.year || (selected.type === 'movie' ? (language === 'pt' ? 'Filme' : 'Film') : (language === 'pt' ? 'Série' : 'Series'))) : '';
   const share = async () => {
     if (!inviteUrl || !cinema.room) return;
     try {
@@ -185,12 +195,17 @@ export const CinemaRoomScreen: React.FC<CinemaRoomScreenProps> = ({ language, it
       </header>
       {!cinema.room ? (
         <div className="arc-cinema-start-grid">
-          <section className="arc-cinema-card arc-cinema-join-card">
-            <div className="arc-cinema-section-title"><Link2 size={19} /><h2>{copy.join}</h2></div>
-            <div className="arc-cinema-join-row"><input value={code} maxLength={12} autoCapitalize="characters" autoCorrect="off" spellCheck={false} inputMode="text" onChange={(event) => setCode(event.target.value.toUpperCase().replace(/[^A-F0-9]/g, ''))} placeholder={copy.code} aria-label={copy.code} /><button type="button" onClick={join} disabled={code.length !== 12 || busy}>{copy.open}<ArrowUpRight size={16} /></button></div>
+          <section className="arc-cinema-card arc-cinema-intro-card">
+            <div className="arc-cinema-create-heading">
+              <div className="arc-cinema-empty-mark"><Ticket size={22} /></div>
+              <div>
+                <h2>{copy.subtitle}</h2>
+                <p className="arc-cinema-room-notice">{copy.roomNotice}</p>
+              </div>
+            </div>
           </section>
           <section className="arc-cinema-card arc-cinema-create-card">
-            <div className="arc-cinema-create-heading"><div className="arc-cinema-empty-mark"><Film size={22} /></div><div><h2>{copy.empty}</h2></div></div>
+            <div className="arc-cinema-section-title"><Film size={19} /><h2>{copy.empty}</h2></div>
             <label htmlFor="arc-cinema-display-name">{language === 'pt' ? 'O teu nome nesta sala' : 'Your name in this room'}</label>
             <input id="arc-cinema-display-name" value={cinema.hasCustomName ? cinema.identity.displayName : ''} maxLength={32} onChange={(event) => cinema.setDisplayName(event.target.value)} placeholder={language === 'pt' ? 'Nome (opcional)' : 'Name (optional)'} />
             <label className="arc-cinema-picker-label">{copy.choose}</label>
@@ -198,16 +213,21 @@ export const CinemaRoomScreen: React.FC<CinemaRoomScreenProps> = ({ language, it
             <div className="arc-cinema-title-picker" role="listbox" aria-label={copy.choose}>
               {filteredItems.map((item) => <button type="button" role="option" aria-selected={selectedId === item.id} key={`${item.id}:${item.type}`} className={selectedId === item.id ? 'is-selected' : ''} onClick={() => setSelectedId(item.id)}>
                 <span className="arc-cinema-picker-art"><MediaImage src={item.poster} fallbackSrc={item.background} mediaId={item.id} mediaType={item.type} alt="" fallbackTitle={item.title} className="w-full h-full object-cover" /></span>
-                <span className="arc-cinema-picker-name"><strong>{item.title}</strong><small>{item.year || (language === 'pt' ? (item.type === 'movie' ? 'Filme' : 'Série') : (item.type === 'movie' ? 'Film' : 'Series'))}</small></span>
+                <span className="arc-cinema-picker-name"><strong>{item.title}</strong><small>{item.year || (item.type === 'movie' ? (language === 'pt' ? 'Filme' : 'Film') : (language === 'pt' ? 'Série' : 'Series'))}</small></span>
                 {selectedId === item.id && <Check size={17} />}
               </button>)}
               {filteredItems.length === 0 && <p className="arc-cinema-muted arc-cinema-picker-empty">{copy.noTitleMatches}</p>}
             </div>
+            {selected && <p className="arc-cinema-muted mb-3">{selected.title} · {selectedYearOrType}</p>}
             {selected?.seasons?.length ? <div className="arc-cinema-episode-selects">
               <label>{language === 'pt' ? 'Temporada' : 'Season'}<select value={selectedSeason} onChange={(event) => { const next = Number(event.target.value); setSelectedSeason(next); setSelectedEpisode(selected.seasons?.find((season) => season.seasonNumber === next)?.episodes[0]?.episode || 1); }}>{selected.seasons.map((season) => <option key={season.seasonNumber} value={season.seasonNumber}>{language === 'pt' ? 'Temporada' : 'Season'} {season.seasonNumber}</option>)}</select></label>
               <label>{language === 'pt' ? 'Episódio' : 'Episode'}<select value={selectedEpisode} onChange={(event) => setSelectedEpisode(Number(event.target.value))}>{availableEpisodes.map((episode) => <option key={episode.episode} value={episode.episode}>E{episode.episode} · {episode.title}</option>)}</select></label>
             </div> : null}
-            <p className="arc-cinema-room-notice">{copy.roomNotice}</p>
+            <SecondaryPill type="button" onClick={create} disabled={!selected || busy} className="arc-cinema-inline-create"><Ticket size={18} />{copy.create}</SecondaryPill>
+          </section>
+          <section className="arc-cinema-card arc-cinema-join-card">
+            <div className="arc-cinema-section-title"><Link2 size={19} /><h2>{copy.join}</h2></div>
+            <div className="arc-cinema-join-row"><input value={formatRoomCode(code)} maxLength={14} autoCapitalize="characters" autoCorrect="off" spellCheck={false} inputMode="text" onChange={(event) => setCode(normalizeRoomCode(event.target.value))} placeholder="XXXX-XXXX-XXXX" aria-label={copy.code} /><AccentButton type="button" onClick={join} disabled={code.length !== 12 || busy} className="arc-cinema-join-submit">{copy.open}</AccentButton></div>
           </section>
         </div>
       ) : (
@@ -219,7 +239,7 @@ export const CinemaRoomScreen: React.FC<CinemaRoomScreenProps> = ({ language, it
               <div className="arc-cinema-ticket-title"><h2>{cinema.room.room.title.title}</h2><p>{cinema.room.room.episode ? `S${cinema.room.room.episode.season} · E${cinema.room.room.episode.episode}${cinema.room.room.episode.title ? ` · ${cinema.room.room.episode.title}` : ''}` : cinema.room.room.title.year || ''}</p></div>
               <div className="arc-cinema-code">{cinema.room.room.join_code}</div>
             </div>
-            <div className="arc-cinema-ticket-actions"><button type="button" onClick={() => void share()}><ArrowUpRight size={16} />{copy.share}</button><button type="button" onClick={() => void copyLink()}><Copy size={15} />{shareStatus || copy.copy}</button></div>
+            <div className="arc-cinema-ticket-actions"><button type="button" onClick={() => void share()}><Share2 size={16} />{copy.share}</button><button type="button" onClick={() => void copyLink()}><Copy size={15} />{shareStatus || copy.copy}</button></div>
           </section>
 
           {cinema.room.room.status === 'lobby' && <section className="arc-cinema-card arc-cinema-lobby">
@@ -240,7 +260,7 @@ export const CinemaRoomScreen: React.FC<CinemaRoomScreenProps> = ({ language, it
                 </div>;
               })}
             </div>
-            {ownSeat?.mediaReady ? <p className="arc-cinema-preparing"><span className="arc-cinema-pulse" />{copy.preparing}</p> : <button className="arc-cinema-primary" type="button" onClick={() => void prepare()} disabled={busy || !currentItem}><Clapperboard size={17} />{copy.ready}</button>}
+            {ownSeat?.mediaReady ? <p className="arc-cinema-preparing"><span className="arc-cinema-pulse" />{copy.preparing}</p> : <AccentButton className="arc-cinema-primary" type="button" onClick={() => void prepare()} disabled={busy || !currentItem}><Clapperboard size={17} />{copy.ready}</AccentButton>}
             {!currentItem && <p className="arc-cinema-muted">{copy.titleUnavailable}</p>}
             <p className="arc-cinema-caption">{copy.preparingPlayer}</p>
             {ownSeat?.mediaReady && <button className="arc-cinema-text-button" type="button" onClick={stopPreparing}>{copy.leave}</button>}
@@ -250,14 +270,14 @@ export const CinemaRoomScreen: React.FC<CinemaRoomScreenProps> = ({ language, it
             <section className="arc-cinema-card arc-cinema-lobby">
               <div className="arc-cinema-section-title"><Clapperboard size={17} /><h2>{copy.title}</h2></div>
               <p className="arc-cinema-muted">{copy.preparingPlayer}</p>
-              <button className="arc-cinema-primary" type="button" onClick={() => void prepare()} disabled={busy || !currentItem}><Clapperboard size={17} />{language === 'pt' ? 'Abrir leitor' : 'Open player'}</button>
+              <AccentButton className="arc-cinema-primary" type="button" onClick={() => void prepare()} disabled={busy || !currentItem}><Clapperboard size={17} />{language === 'pt' ? 'Abrir leitor' : 'Open player'}</AccentButton>
             </section>
             <section className="arc-cinema-card arc-cinema-controls-card">
               <div className="arc-cinema-section-title"><MessageCircle size={17} /><h2>{copy.reactions}</h2></div>
               <div className="arc-cinema-reactions">{['❤️', '😂', '😮', '😭', '👏', '🔥'].map((emoji) => <button key={emoji} type="button" onClick={() => react(emoji)} aria-label={`${copy.reactions} ${emoji}`}>{emoji}</button>)}</div>
               <form className="arc-cinema-whisper" onSubmit={(event) => void sendWhisper(event)}><MessageCircle size={16} /><input value={whisperText} maxLength={120} onChange={(event) => setWhisperText(event.target.value)} placeholder={copy.whisperPlaceholder} /><button type="submit" aria-label={copy.send} disabled={!whisperText.trim()}><Send size={16} /></button></form>
               <div className="arc-cinema-control-row"><label><Popcorn size={16} />{copy.intermission}</label><button type="button" onClick={() => void guarded(() => cinema.startIntermission(180))}>{copy.popcorn}</button></div>
-              {cinema.room.playback.intermission_until && <button className="arc-cinema-primary" type="button" onClick={() => void guarded(cinema.resumeFromIntermission)} disabled={Date.parse(cinema.room.playback.intermission_until) > cinema.serverNowMs}>{copy.resume}</button>}
+              {cinema.room.playback.intermission_until && <AccentButton className="arc-cinema-primary" type="button" onClick={() => void guarded(cinema.resumeFromIntermission)} disabled={Date.parse(cinema.room.playback.intermission_until) > cinema.serverNowMs}>{copy.resume}</AccentButton>}
               <details className="arc-cinema-sync-options"><summary>{copy.syncOptions}</summary><label className="arc-cinema-offset"><span>{copy.offset}</span><input type="range" min={-30} max={30} step={1} value={cinema.localOffsetSeconds} onChange={(event) => cinema.setLocalOffsetSeconds(Number(event.target.value))} /><output>{cinema.localOffsetSeconds} {copy.seconds}</output></label></details>
             </section>
             <section className="arc-cinema-card arc-cinema-lobby">
@@ -269,7 +289,6 @@ export const CinemaRoomScreen: React.FC<CinemaRoomScreenProps> = ({ language, it
           {cinema.error && !localError && <div className="arc-cinema-sync-note"><span>{cinema.error || copy.connectionLost}</span><button type="button" onClick={() => void guarded(cinema.refresh)}><RefreshCw size={14} />{copy.reconnect}</button></div>}
         </>
       )}
-      {!cinema.room && selected && <div className="arc-cinema-create-dock"><button className="arc-cinema-primary" type="button" onClick={create} disabled={busy}><Ticket size={18} />{copy.create}</button></div>}
       {localError && <p className="arc-cinema-error" role="alert">{localError}</p>}
       <PastScreenings screenings={cinema.screenings} language={language} copy={copy} />
     </div>

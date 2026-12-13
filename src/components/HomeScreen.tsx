@@ -15,10 +15,12 @@ import {
   CatalogSection,
   AddonManifest,
   UniverseCollection,
+  LibraryEntry,
 } from '../types';
 import { UNIVERSES } from '../data/universes';
 import { MediaImage } from './MediaImage';
-import { t, type InterfaceLanguage } from '../services/i18n';
+import { CircleButton, PrimaryButton } from './ArcControls';
+import { t, translateGenre, type InterfaceLanguage } from '../services/i18n';
 import { fetchServiceCatalogs } from '../services/addonService';
 
 const STREAMING_SERVICES = [
@@ -52,6 +54,9 @@ interface HomeScreenProps {
   onSelectUniverse?: (universe: UniverseCollection) => void;
   onBrowseSection: (type: 'all' | 'movie' | 'series' | 'anime') => void;
   onRemoveHistory?: (mediaId: string) => void;
+  library?: LibraryEntry[];
+  onToggleLibrary?: (item: MediaItem) => void;
+  overlaysOpen?: boolean;
 }
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
@@ -68,6 +73,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onSelectUniverse,
   onBrowseSection,
   onRemoveHistory,
+  library = [],
+  onToggleLibrary,
+  overlaysOpen = false,
 }) => {
   const [featuredIndex, setFeaturedIndex] = useState(0);
   const [logoFailed, setLogoFailed] = useState<Record<string, boolean>>({});
@@ -130,9 +138,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       : base;
 
     // Keep the lineup steady for the day, then give the hero a fresh order tomorrow.
-    return [...items].sort((left, right) =>
-      stableHash(`${rotationKey}:${left.id}`) - stableHash(`${rotationKey}:${right.id}`)
-    );
+    return [...items]
+      .sort((left, right) =>
+        stableHash(`${rotationKey}:${left.id}`) - stableHash(`${rotationKey}:${right.id}`)
+      )
+      .slice(0, 5);
   }, [featured, sections, recommendations, rotationKey]);
 
   const visibleSections = sections;
@@ -203,6 +213,19 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     description: '',
     genres: [],
   });
+
+  const heroTypeLabel = (type: MediaItem['type']) => {
+    if (interfaceLanguage === 'pt') {
+      if (type === 'movie') return 'Filme';
+      if (type === 'series') return 'Série';
+      if (type === 'anime') return 'Anime';
+      return 'Título';
+    }
+    if (type === 'movie') return 'Movie';
+    if (type === 'series') return 'Series';
+    if (type === 'anime') return 'Anime';
+    return 'Title';
+  };
 
   if (selectedStreamingService) {
     const service = STREAMING_SERVICES.find((entry) => entry.id === selectedStreamingService);
@@ -323,8 +346,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       {/* Inset, swipeable hero on phones; cinematic billboard on desktop */}
       {loading && heroItems.length === 0 ? (
         <div
-          className="w-full arc-shimmer"
-          style={{ minHeight: '56dvh', height: '58dvh' }}
+          className="arc-hero w-full arc-shimmer"
         />
       ) : heroItems.length > 0 ? (
         <section
@@ -352,7 +374,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             onMouseLeave={() => {
               isHeroInteractingRef.current = false;
             }}
-            className="w-full h-full flex overflow-x-auto no-scrollbar snap-x snap-mandatory"
+            className="w-full h-full flex overflow-x-auto overflow-y-hidden no-scrollbar snap-x snap-mandatory"
             style={{
               scrollSnapType: 'x mandatory',
               WebkitOverflowScrolling: 'touch',
@@ -389,7 +411,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     className="arc-hero-scrim absolute inset-0 pointer-events-none"
                     style={{
                       background:
-                        'linear-gradient(90deg, rgba(0,0,0,0.78) 0%, rgba(0,0,0,0.28) 44%, transparent 76%), linear-gradient(to bottom, rgba(0,0,0,0.10) 0%, rgba(0,0,0,0.04) 18%, rgba(0,0,0,0.46) 52%, rgba(0,0,0,0.9) 80%, #080808 100%)',
+                        'linear-gradient(90deg, rgba(0,0,0,0.72) 0%, rgba(0,0,0,0.24) 44%, transparent 76%), linear-gradient(to bottom, rgba(0,0,0,0.08) 0%, rgba(0,0,0,0.02) 22%, rgba(0,0,0,0.44) 56%, rgba(0,0,0,0.88) 84%, #000000 100%)',
                     }}
                   />
 
@@ -433,17 +455,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                         className="flex flex-wrap items-center gap-1.5 type-caption tabular-nums mb-3.5"
                         style={{ color: 'var(--color-text-secondary)' }}
                       >
-                        <span>{item.type === 'movie' ? t(interfaceLanguage, 'Movies') : item.type === 'series' ? t(interfaceLanguage, 'TV Shows') : item.type}</span>
-                        {item.year > 0 && <><span aria-hidden="true">·</span><span>{item.year}</span></>}
-                        {item.genres.length > 0 && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <span>{item.genres.slice(0, 2).join(', ')}</span>
-                          </>
-                        )}
+                        {item.year > 0 && <span>{item.year}</span>}
                         {item.rating && (
                           <>
-                            <span aria-hidden="true">·</span>
+                            {item.year > 0 && <span aria-hidden="true">·</span>}
                             <span className="inline-flex items-center gap-1">
                               <Star
                                 className="w-3 h-3"
@@ -456,34 +471,36 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                             </span>
                           </>
                         )}
+                        <span aria-hidden="true">·</span>
+                        <span>{heroTypeLabel(item.type)}</span>
+                        {item.genres.length > 0 && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>{item.genres.slice(0, 2).map((genre) => translateGenre(interfaceLanguage, genre)).join(', ')}</span>
+                          </>
+                        )}
                       </div>
 
                       {item.description && <p className="arc-hero-description">{item.description}</p>}
 
-                      {/* One primary action and one detail action */}
+                      {/* One primary action and one list action */}
                       <div
                         className="flex items-center gap-2.5"
                         onClick={(e) => e.stopPropagation()}
                       >
-                        <button
-                          type="button"
-                          onClick={() => onPlayItem(item)}
-                          className="arc-pill arc-pill-primary arc-pill-compact"
-                          style={{ minHeight: '44px', padding: '0 22px' }}
-                        >
-                          <Play className="w-4 h-4 fill-current" />
+                        <PrimaryButton onClick={() => onPlayItem(item)}>
+                          <Play className="arc-ui-icon" aria-hidden="true" />
                           <span>{t(interfaceLanguage, 'Play')}</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => onSelectItem(item)}
-                          className="arc-pill arc-pill-ghost arc-pill-compact"
-                          style={{ minHeight: '44px', padding: '0 16px' }}
-                        >
-                          <Info className="w-4 h-4" />
-                          <span>{t(interfaceLanguage, 'More Info')}</span>
-                        </button>
+                        </PrimaryButton>
+                        {onToggleLibrary && (
+                          <CircleButton
+                            active={library.some((entry) => entry.mediaId === item.id)}
+                            onClick={() => onToggleLibrary(item)}
+                            aria-label={library.some((entry) => entry.mediaId === item.id)
+                              ? t(interfaceLanguage, 'In My List')
+                              : t(interfaceLanguage, 'My List')}
+                          />
+                        )}
                       </div>
                     </div>
                   </div>
@@ -685,7 +702,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                           style={{ color: 'var(--color-text-primary)' }}
                         >
                           <Info className="w-4 h-4" />
-                          <span>Details</span>
+                          <span>{t(interfaceLanguage, 'Details')}</span>
                         </button>
                         {onRemoveHistory && (
                           <button
@@ -697,7 +714,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                             style={{ color: 'var(--color-error)' }}
                           >
                             <Trash2 className="w-4 h-4" />
-                            <span>Remove</span>
+                            <span>{t(interfaceLanguage, 'Remove')}</span>
                           </button>
                         )}
                       </div>
@@ -839,7 +856,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                       className="type-caption2 truncate mt-0.5 tabular-nums"
                       style={{ color: 'rgba(255, 255, 255, 0.72)' }}
                     >
-                      {universe.items.length} Titles
+                      {universe.items.length} {t(interfaceLanguage, 'Titles')}
                     </span>
                   </div>
                 </button>
@@ -886,26 +903,28 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             >
               {t(interfaceLanguage, 'No catalogs loaded. Browse Discover or check your addons in Settings.')}
             </p>
-            <button
-              onClick={() => onBrowseSection('all')}
-              className="arc-pill arc-pill-primary arc-pill-compact"
-            >
-              Open Discover
-            </button>
+            <PrimaryButton onClick={() => onBrowseSection('all')}>
+              {t(interfaceLanguage, 'Open Discover')}
+            </PrimaryButton>
           </div>
         )}
 
         {/* Catalog Rails */}
         {visibleSections
           .filter((section) => !section.addonName.toLowerCase().includes('streaming catalogs'))
-          .map((section) => (
+          .map((section, sectionIndex) => {
+          const isRankedPopular = sectionIndex === 0 || /popular|populares|top\s*10|trending/i.test(section.title);
+          const railItems = isRankedPopular ? section.items.slice(0, 10) : section.items;
+          return (
           <section key={section.id} aria-label={t(interfaceLanguage, section.title)}>
             <div className="arc-rail-head flex items-center justify-between">
               <h2
                 className="arc-rail-title"
                 style={{ color: 'var(--color-text-primary)' }}
               >
-                {t(interfaceLanguage, section.title)}
+                {sectionIndex === 0 && interfaceLanguage === 'pt'
+                  ? 'Populares no catálogo'
+                  : t(interfaceLanguage, section.title)}
               </h2>
               <button
                 onClick={() =>
@@ -926,14 +945,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </div>
 
             <div className="arc-rail no-scrollbar">
-              {section.items.map((item) => (
+              {railItems.map((item, itemIdx) => (
                 <button
                   key={`${section.id}-${item.id}`}
                   onClick={() => onSelectItem(item)}
                   className="arc-rail-card text-left snap-start arc-card-press focus:outline-none"
                 >
                   <div
-                    className="aspect-[2/3] overflow-hidden mb-1.5 arc-hover-lift"
+                    className="relative aspect-[2/3] overflow-hidden mb-1.5 arc-hover-lift"
                     style={{
                       borderRadius: 'var(--radius-poster)',
                       backgroundColor: 'var(--color-surface-1)',
@@ -951,6 +970,16 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                       priority="high"
                       className="w-full h-full object-cover"
                     />
+                    {isRankedPopular && (
+                      <>
+                        <div
+                          className="absolute inset-0 pointer-events-none"
+                          style={{ background: 'linear-gradient(180deg, rgba(0,0,0,0.42) 0%, transparent 45%)' }}
+                          aria-hidden="true"
+                        />
+                        <span className="arc-rail-rank" aria-hidden="true">{itemIdx + 1}</span>
+                      </>
+                    )}
                   </div>
                   <h3
                     className="type-caption font-medium truncate"
@@ -969,7 +998,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               ))}
             </div>
           </section>
-          ))}
+          );})}
 
         {/* Bottom Safe Spacer for Mobile Tab Bar */}
         <div className="md:hidden tab-bar-spacer" aria-hidden="true" />

@@ -1,8 +1,9 @@
 import React, { useMemo, useState } from 'react';
-import { Bookmark, Check, ChevronRight, Play } from 'lucide-react';
+import { ChevronRight, Play } from 'lucide-react';
 import type { CatalogSection, MediaItem, WatchHistoryItem, LibraryEntry, MediaType } from '../types';
 import { MediaImage } from './MediaImage';
-import type { InterfaceLanguage } from '../services/i18n';
+import { CircleButton, PrimaryButton } from './ArcControls';
+import { translateGenre, type InterfaceLanguage } from '../services/i18n';
 
 interface BrowseScreenProps {
   language: InterfaceLanguage;
@@ -60,12 +61,13 @@ export const BrowseScreen: React.FC<BrowseScreenProps> = ({ language, type, onTy
       <div className="arc-browse-hero-copy">
         <span className="arc-browse-eyebrow">{type === 'movie' ? text.featuredFilm : type === 'series' ? text.featuredSeries : text.featured}</span>
         <h2>{hero.title}</h2>
-        <p className="arc-browse-meta">{[hero.year > 0 ? hero.year : hero.releaseInfo, hero.rating ? `★ ${hero.rating.toFixed(1)}` : '', hero.genres?.slice(0, 2).join(' · ')].filter(Boolean).join('  ·  ')}</p>
+        <p className="arc-browse-meta">{[hero.year > 0 ? hero.year : hero.releaseInfo, hero.rating ? `★ ${hero.rating.toFixed(1)}` : '', hero.genres?.slice(0, 2).map((genre) => translateGenre(language, genre)).join(' · ')].filter(Boolean).join('  ·  ')}</p>
         {hero.description && <p className="arc-browse-description">{hero.description}</p>}
         <div className="arc-browse-hero-actions">
-          <button type="button" className="arc-browse-play" onClick={() => onPlayItem(hero, hero.seasons?.[0]?.seasonNumber, hero.seasons?.[0]?.episodes?.[0]?.episode)}><Play size={17} fill="currentColor" />{text.watch}</button>
-          <button type="button" className="arc-browse-secondary" onClick={() => onSelectItem(hero)}>{text.info}<ChevronRight size={16} /></button>
-          <button type="button" className="arc-browse-save" onClick={() => onToggleLibrary(hero)} aria-label={isSaved(hero) ? text.saved : text.save}>{isSaved(hero) ? <Check size={18} /> : <Bookmark size={18} />}</button>
+          <PrimaryButton onClick={() => onPlayItem(hero, hero.seasons?.[0]?.seasonNumber, hero.seasons?.[0]?.episodes?.[0]?.episode)}>
+            <Play className="arc-ui-icon fill-current" aria-hidden="true" />{text.watch}
+          </PrimaryButton>
+          <CircleButton active={isSaved(hero)} onClick={() => onToggleLibrary(hero)} aria-label={isSaved(hero) ? text.saved : text.save} />
         </div>
       </div>
     </section>}
