@@ -64,6 +64,8 @@ struct AddonCatalog: Codable, Identifiable, Hashable {
     var supportsSearch: Bool { extraSupported?.contains("search") == true || extra?.contains { $0.name == "search" } == true }
     var genres: [String] { extra?.first { $0.name == "genre" }?.options ?? [] }
     var requiresSearch: Bool { extra?.contains { $0.name == "search" && $0.isRequired == true } == true }
+    var supportsSkip: Bool { extraSupported?.contains("skip") == true || extra?.contains { $0.name == "skip" } == true }
+    var requiresInput: Bool { extra?.contains { $0.isRequired == true } == true }
 }
 struct Episode: Codable, Identifiable, Hashable {
     var id: String

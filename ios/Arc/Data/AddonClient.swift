@@ -40,9 +40,12 @@ struct AddonClient: Sendable {
         return url
     }
     func catalog(type: String, id: String, extra: [String: String] = [:]) async throws -> [MetaPreview] {
-        let items = try await fetch(CatalogResponse.self, url: resourceURL(["catalog", type, id], extra: extra)).metas
+        let items = try await catalogPage(type: type, id: id, extra: extra)
         var seen = Set<String>()
         return items.filter { seen.insert($0.key).inserted }
+    }
+    func catalogPage(type: String, id: String, extra: [String: String] = [:]) async throws -> [MetaPreview] {
+        try await fetch(CatalogResponse.self, url: resourceURL(["catalog", type, id], extra: extra)).metas
     }
     func meta(type: String, id: String) async throws -> MetaPreview {
         try await fetch(MetaResponse.self, url: resourceURL(["meta", type, id])).meta

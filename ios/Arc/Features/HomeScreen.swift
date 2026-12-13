@@ -42,7 +42,17 @@ struct HomeScreen: View {
                     }
                 }
 
-                ForEach(feed.rails) { CatalogRailView(rail: $0) }
+                if !feed.more.isEmpty {
+                    SectionHeader(title: "Mais para explorar")
+                    MediaGrid(items: feed.more)
+                }
+
+                if addons.hasMoreHome {
+                    ProgressView()
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .task(id: addons.homePageVersion) { await addons.loadMoreHome() }
+                }
 
                 if addons.rails.isEmpty && !addons.isLoading {
                     ContentUnavailableView {
@@ -87,7 +97,7 @@ struct HomeFeed {
     var topSeries: [MetaPreview] = []
     var topMoviesTitle = "Populares no catálogo"
     var topSeriesTitle = "Populares no catálogo"
-    var rails: [CatalogRail] = []
+    var more: [MetaPreview] = []
     var becauseTitle: String?
     var because: [MetaPreview] = []
     var forYouTitle = "Para ti"
@@ -144,21 +154,14 @@ struct HomeFeed {
         let rich = discovery.filter { $0.backdropURL != nil }
         hero = Array((rich.isEmpty ? discovery : rich).prefix(5))
         let heroKeys = Set(hero.map(\.key))
-        let recommendations = discovery.filter { !heroKeys.contains($0.key) }
+        topMovies.removeAll { heroKeys.contains($0.key) }
+        topSeries.removeAll { heroKeys.contains($0.key) }
+        let featured = heroKeys.union(topMovies.map(\.key)).union(topSeries.map(\.key))
+        let recommendations = discovery.filter { !featured.contains($0.key) }
         forYou = Array(recommendations.sorted { score($0) > score($1) }.prefix(16))
         if genreAffinity.isEmpty { forYouTitle = "Descobrir" }
 
-        var used = heroKeys.union(topMovies.map(\.key)).union(topSeries.map(\.key)).union(forYou.map(\.key))
-        rails = source
-            .filter { $0.items.count >= 5 }
-            .map { rail in
-                var copy = rail
-                copy.items = rail.items.filter { used.insert($0.key).inserted }
-                return copy
-            }
-            .filter { $0.items.count >= 4 }
-            .prefix(6)
-            .map { $0 }
+        let used = featured.union(forYou.map(\.key))
 
         let last = app.progress.first ?? app.history.map {
             ProgressEntry(key: $0.key, mediaId: $0.mediaId, type: $0.type, name: $0.name, position: 0, duration: 0)
@@ -170,6 +173,8 @@ struct HomeFeed {
             because = pool.filter { $0.id != last.mediaId && keys.insert($0.key).inserted && !used.contains($0.key) }.prefix(12).map { $0 }
             becauseTitle = because.isEmpty ? nil : last.name
         }
+        let shown = used.union(because.map(\.key))
+        more = all.filter { !shown.contains($0.key) && !consumed.contains($0.id) }
     }
 }
 

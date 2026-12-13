@@ -383,11 +383,13 @@ extension MetaPreview {
             }
             if host == "youtube.com" || host.hasSuffix(".youtube.com") || host == "www.youtube-nocookie.com" {
                 let path = components.path.split(separator: "/").map(String.init)
-                let candidate = components.queryItems?.first(where: { $0.name == "v" })?.value
-                    ?? (path.firstIndex(of: "embed").flatMap { path.indices.contains($0 + 1) ? path[$0 + 1] : nil })
-                    ?? (path.firstIndex(of: "shorts").flatMap { path.indices.contains($0 + 1) ? path[$0 + 1] : nil })
-                    ?? (path.firstIndex(of: "live").flatMap { path.indices.contains($0 + 1) ? path[$0 + 1] : nil })
-                return validYouTubeID(candidate)
+                if let candidate = components.queryItems?.first(where: { $0.name == "v" })?.value {
+                    return validYouTubeID(candidate)
+                }
+                if path.count >= 2, ["embed", "shorts", "live"].contains(path[0]) {
+                    return validYouTubeID(path[1])
+                }
+                return nil
             }
         }
         return validYouTubeID(source.trimmingCharacters(in: .whitespacesAndNewlines))

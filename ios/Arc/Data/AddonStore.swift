@@ -31,6 +31,15 @@ final class AddonStore: ObservableObject {
     private var retryDelay = 10
     private var streamCache: [String: (date: Date, items: [StreamSource])] = [:]
     private var railGeneration = 0
+    @Published private(set) var hasMoreHome = false
+    @Published private(set) var loadingHomePage = false
+    @Published private(set) var homePageVersion = 0
+    private var catalogQueue: [CatalogPage] = []
+    private var paginationQueue: [CatalogPage] = []
+    private struct CatalogPage {
+        let rail: CatalogRail
+        let skip: Int
+    }
     private var streamTasks: [String: Task<[StreamSource], Never>] = [:]
     private var streamObservers: [String: [UUID: @MainActor ([StreamSource]) -> Void]] = [:]
     private var streamPartials: [String: [StreamSource]] = [:]
@@ -147,33 +156,76 @@ final class AddonStore: ObservableObject {
     }
     func loadRails() async {
         railGeneration += 1
-        let generation = railGeneration
-        let descriptors = addons.filter(\.enabled).flatMap { addon in
-            addon.manifest.catalogs.filter { !$0.requiresSearch }.prefix(4).map {
+        let groups = addons.filter(\.enabled).map { addon in
+            addon.manifest.catalogs.filter { !$0.requiresInput && !$0.requiresSearch }.map {
                 CatalogRail(title: $0.displayName, addonURL: addon.transportURL, catalog: $0)
             }
         }
-        let requested = Set(descriptors.map(\.id))
-        var rows = Dictionary(rails.filter { requested.contains($0.id) }.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        rails = descriptors.compactMap { rows[$0.id] }
-        await withTaskGroup(of: (Int, CatalogRail).self) { group in
-            for (index, rail) in descriptors.enumerated() {
+        let depth = groups.map(\.count).max() ?? 0
+        let descriptors = (0..<depth).flatMap { index in
+            groups.compactMap { index < $0.count ? $0[index] : nil }
+        }
+        var seen = Set<String>()
+        catalogQueue = descriptors.filter { seen.insert($0.id).inserted }.map { CatalogPage(rail: $0, skip: 0) }
+        paginationQueue = []
+        rails = rails.filter { seen.contains($0.id) }
+        hasMoreHome = !catalogQueue.isEmpty
+        loadingHomePage = false
+        await loadMoreHome()
+    }
+
+    func loadMoreHome() async {
+        guard !loadingHomePage, hasMoreHome else { return }
+        let generation = railGeneration
+        loadingHomePage = true
+        let first = Array(catalogQueue.prefix(paginationQueue.isEmpty ? 6 : 4))
+        let next = Array(paginationQueue.prefix(6 - first.count))
+        catalogQueue.removeFirst(first.count)
+        paginationQueue.removeFirst(next.count)
+        let batch = first + next
+        let results = await withTaskGroup(of: (Int, [MetaPreview]?).self) { group in
+            for (index, page) in batch.enumerated() {
                 group.addTask {
-                    var row = rail
-                    do { row.items = try await AddonClient(transportURL: row.addonURL).catalog(type: row.catalog.type, id: row.catalog.id) }
-                    catch { row.error = "Catálogo indisponível" }
-                    return (index, row)
+                    let result = await Deadline.race(seconds: 7) {
+                        let rail = page.rail
+                        return try? await AddonClient(transportURL: rail.addonURL).catalogPage(
+                            type: rail.catalog.type, id: rail.catalog.id,
+                            extra: page.skip == 0 ? [:] : ["skip": String(page.skip)]
+                        )
+                    }
+                    return (index, result)
                 }
             }
-            for await (_, row) in group {
-                if generation == railGeneration {
-                    if row.error == nil || rows[row.id]?.items.isEmpty != false {
-                        rows[row.id] = row
-                    }
-                    rails = descriptors.compactMap { rows[$0.id] }
-                }
+            var pages: [(Int, [MetaPreview]?)] = []
+            for await result in group { pages.append(result) }
+            return pages.sorted { $0.0 < $1.0 }
+        }
+        guard generation == railGeneration else { return }
+        if Task.isCancelled {
+            catalogQueue.insert(contentsOf: first, at: 0)
+            paginationQueue.insert(contentsOf: next, at: 0)
+            loadingHomePage = false
+            return
+        }
+        var updated = rails
+        for (index, items) in results {
+            let page = batch[index]
+            guard let items else { continue }
+            let previous = updated.firstIndex { $0.id == page.rail.id }
+            let existing = page.skip == 0 ? [] : previous.map { updated[$0].items } ?? []
+            let combined = CatalogRanking.unique(existing + items)
+            var rail = page.rail
+            rail.items = combined
+            if let previous { updated[previous] = rail }
+            else if !combined.isEmpty { updated.append(rail) }
+            if page.rail.catalog.supportsSkip, combined.count > existing.count {
+                paginationQueue.append(CatalogPage(rail: page.rail, skip: page.skip + items.count))
             }
         }
+        rails = updated
+        hasMoreHome = !catalogQueue.isEmpty || !paginationQueue.isEmpty
+        loadingHomePage = false
+        homePageVersion += 1
     }
     func install(_ raw: String) async throws {
         guard let context else { throw AddonError.unavailable }
