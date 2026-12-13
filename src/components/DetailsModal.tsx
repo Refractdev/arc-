@@ -7,8 +7,6 @@ import {
   User,
   ChevronDown,
   ChevronUp,
-  Volume2,
-  VolumeX,
   Share2,
   UsersRound,
 } from 'lucide-react';
@@ -20,7 +18,6 @@ import {
 } from '../types';
 import { fetchMetaDetails, fetchRelatedMedia } from '../services/addonService';
 import { lockBodyScroll, unlockBodyScroll } from '../services/scrollLock';
-import { loadYouTubeIframeAPI, type YouTubePlayerInstance } from '../services/youtubeApi';
 import { MediaImage } from './MediaImage';
 import { t, type InterfaceLanguage } from '../services/i18n';
 
@@ -61,13 +58,8 @@ export const DetailsModal: React.FC<DetailsModalProps> = ({
   const [showAllEpisodes, setShowAllEpisodes] = useState(false);
   const [synopsisExpanded, setSynopsisExpanded] = useState(false);
   const [logoError, setLogoError] = useState(false);
-  const [trailerActive, setTrailerActive] = useState(false);
-  const [trailerPlaying, setTrailerPlaying] = useState(false);
-  const [trailerMuted, setTrailerMuted] = useState(true);
   const [activeDetailsTab, setActiveDetailsTab] = useState<'episodes' | 'related'>(item.type === 'movie' ? 'related' : 'episodes');
   const [shareLabel, setShareLabel] = useState(t(interfaceLanguage, 'Share'));
-  const trailerHostRef = useRef<HTMLDivElement>(null);
-  const trailerPlayerRef = useRef<YouTubePlayerInstance | null>(null);
 
   const itemHistory = useMemo(
     () => watchHistory.find((h) => h.mediaId === fullItem.id),
@@ -154,66 +146,6 @@ export const DetailsModal: React.FC<DetailsModalProps> = ({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onClose]);
-
-  // Netflix behaviour: the trailer starts alone, muted, a couple of seconds
-  // after the title page opens. Autoplay is skipped when motion is reduced.
-  useEffect(() => {
-    setTrailerActive(false);
-    setTrailerPlaying(false);
-    setTrailerMuted(true);
-    if (!fullItem.trailerYouTubeId) return;
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-
-    const timer = window.setTimeout(() => setTrailerActive(true), 2800);
-    return () => window.clearTimeout(timer);
-  }, [fullItem.id, fullItem.trailerYouTubeId]);
-
-  // The YouTube API reports trailers that forbid embedding. When that happens
-  // the player is removed and the still backdrop stays, instead of a broken box.
-  useEffect(() => {
-    if (!trailerActive || !fullItem.trailerYouTubeId) return;
-    if (!trailerHostRef.current) return;
-
-    let cancelled = false;
-    void loadYouTubeIframeAPI().then((YT) => {
-      if (cancelled || !YT?.Player || !trailerHostRef.current) return;
-      trailerPlayerRef.current = new YT.Player(trailerHostRef.current, {
-        videoId: fullItem.trailerYouTubeId,
-        playerVars: {
-          autoplay: 1,
-          mute: 1,
-          controls: 0,
-          modestbranding: 1,
-          playsinline: 1,
-          loop: 1,
-          playlist: fullItem.trailerYouTubeId,
-          rel: 0,
-          iv_load_policy: 3,
-          disablekb: 1,
-        },
-        events: {
-          onReady: (event: { target: YouTubePlayerInstance }) => {
-            event.target.mute();
-            event.target.playVideo();
-          },
-          onStateChange: (event: { data: number }) => {
-            setTrailerPlaying(event.data === 1);
-          },
-          onError: () => setTrailerActive(false),
-        },
-      });
-    });
-
-    return () => {
-      cancelled = true;
-      try {
-        trailerPlayerRef.current?.destroy();
-      } catch {
-        // The iframe may already be gone.
-      }
-      trailerPlayerRef.current = null;
-    };
-  }, [trailerActive, fullItem.trailerYouTubeId]);
 
   const isSaved = !!libraryEntry;
   const isSeriesLike =
@@ -305,24 +237,6 @@ export const DetailsModal: React.FC<DetailsModalProps> = ({
     }
   };
 
-  // Browsers, especially Safari on iPhone, block video that starts itself with
-  // sound. The preview therefore starts muted, but this explicit action runs
-  // within a real user tap and can reliably turn sound on.
-  const toggleTrailerSound = () => {
-    const next = !trailerMuted;
-    setTrailerMuted(next);
-    const player = trailerPlayerRef.current;
-    if (player) {
-      if (next) {
-        player.mute();
-      } else {
-        player.unMute();
-        player.setVolume(100);
-        player.playVideo();
-      }
-    }
-  };
-
   return (
     <div
       ref={scrollContainerRef}
@@ -371,11 +285,12 @@ export const DetailsModal: React.FC<DetailsModalProps> = ({
           }
         }}
       >
-        {/* Hero: backdrop, then the trailer starts on its own, muted */}
+        {/* Static cinematic artwork. Playback starts only after an explicit action. */}
         <div
           className="arc-details-hero relative w-full shrink-0 overflow-hidden"
           style={{ backgroundColor: 'var(--color-surface-1)' }}
         >
+          {!fullItem.background && fullItem.poster && <div className="arc-details-poster-glow" aria-hidden="true" style={{ backgroundImage: `url("${fullItem.poster}")` }} />}
           <MediaImage
             src={fullItem.background || fullItem.poster}
             fallbackSrc={fullItem.poster}
@@ -384,23 +299,9 @@ export const DetailsModal: React.FC<DetailsModalProps> = ({
             alt={fullItem.title}
             variant="backdrop"
             priority="high"
-            className="w-full h-full object-cover"
+            fit={fullItem.background ? 'cover' : 'contain'}
+            className={`w-full h-full ${fullItem.background ? 'object-cover' : 'object-contain'}`}
           />
-
-          {trailerActive && fullItem.trailerYouTubeId && (
-            <div
-              className="arc-details-trailer-wrap"
-              aria-hidden="true"
-            >
-              <div
-                className={`arc-trailer-frame${
-                  trailerPlaying ? '' : ' is-hidden'
-                }`}
-              >
-                <div ref={trailerHostRef} className="w-full h-full" />
-              </div>
-            </div>
-          )}
 
           <div
             aria-hidden="true"
@@ -419,21 +320,6 @@ export const DetailsModal: React.FC<DetailsModalProps> = ({
             >
               <X className="w-5 h-5" />
             </button>
-            {trailerPlaying && (
-              <button
-                onClick={toggleTrailerSound}
-                className="arc-details-close arc-details-trailer-sound arc-card-press"
-                aria-label={t(interfaceLanguage, trailerMuted ? 'Turn on sound' : 'Mute')}
-                title={t(interfaceLanguage, trailerMuted ? 'Turn on sound' : 'Mute')}
-              >
-                {trailerMuted ? (
-                  <VolumeX className="w-[18px] h-[18px]" />
-                ) : (
-                  <Volume2 className="w-[18px] h-[18px]" />
-                )}
-                <span>{t(interfaceLanguage, trailerMuted ? 'Turn on sound' : 'Mute')}</span>
-              </button>
-            )}
           </div>
 
           {/* Logo, facts and actions sit over the artwork */}
@@ -525,17 +411,6 @@ export const DetailsModal: React.FC<DetailsModalProps> = ({
               </div>
             </div>
 
-            {trailerPlaying && trailerMuted && (
-              <button
-                type="button"
-                onClick={toggleTrailerSound}
-                className="arc-details-sound-prompt arc-card-press"
-                aria-label={t(interfaceLanguage, 'Turn on trailer sound')}
-              >
-                <Volume2 className="w-[18px] h-[18px]" />
-                <span>{t(interfaceLanguage, 'Turn on sound')}</span>
-              </button>
-            )}
           </div>
         </div>
 

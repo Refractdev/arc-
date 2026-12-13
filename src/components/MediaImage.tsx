@@ -12,6 +12,7 @@ interface MediaImageProps {
   fallbackTitle?: string;
   fallbackSubtitle?: string;
   variant?: 'poster' | 'backdrop' | 'logo';
+  fit?: 'cover' | 'contain';
   priority?: 'high' | 'auto';
   mediaId?: string;
   mediaType?: MediaType;
@@ -74,6 +75,7 @@ export const MediaImage: React.FC<MediaImageProps> = ({
   fallbackTitle,
   fallbackSubtitle,
   variant = 'poster',
+  fit,
   priority = 'auto',
   mediaId,
   mediaType = 'movie',
@@ -166,7 +168,7 @@ export const MediaImage: React.FC<MediaImageProps> = ({
     setLoaded(false);
     setHasError(false);
 
-    // Safety fallback only if external CDN completely hangs for 10s
+    // Move to the next artwork candidate quickly when a CDN stalls.
     const stallTimer = window.setTimeout(() => {
       const current = imgRef.current;
       if (current && current.complete && current.naturalWidth > 0) {
@@ -179,7 +181,7 @@ export const MediaImage: React.FC<MediaImageProps> = ({
       } else {
         setHasError(true);
       }
-    }, 10000);
+    }, 4500);
 
     return () => window.clearTimeout(stallTimer);
   }, [currentUrl, candidateIdx, candidates.length, mediaId]);
@@ -251,7 +253,7 @@ export const MediaImage: React.FC<MediaImageProps> = ({
         fetchPriority={priority === 'high' ? 'high' : 'auto'}
         onLoad={handleLoad}
         onError={handleError}
-        className={`w-full h-full ${variant === 'logo' ? 'object-contain' : 'object-cover'} object-center transition-opacity duration-150 ${
+        className={`w-full h-full ${fit === 'contain' || variant === 'logo' ? 'object-contain' : 'object-cover'} object-center transition-opacity duration-150 ${
           loaded ? 'opacity-100' : 'opacity-0'
         }`}
       />

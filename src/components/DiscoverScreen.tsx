@@ -27,6 +27,7 @@ interface DiscoverScreenProps {
   onPlayItem: (item: MediaItem) => void;
   onRecordSearch?: (query: string) => void;
   onOpenSettings?: () => void;
+  genreArtwork?: Record<string, MediaItem | undefined>;
 }
 
 type CatalogMode = 'top' | 'imdbRating' | 'year';
@@ -69,6 +70,7 @@ export const DiscoverScreen: React.FC<DiscoverScreenProps> = ({
   onSelectItem,
   onRecordSearch,
   onOpenSettings,
+  genreArtwork = {},
 }) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const [searchFocused, setSearchFocused] = useState(false);
@@ -188,16 +190,21 @@ export const DiscoverScreen: React.FC<DiscoverScreenProps> = ({
       }
     }
 
-    // Never show an old result set beneath a newly entered search term.
+    // Drop old results immediately; the provider callback will repopulate as
+    // each catalog completes instead of waiting for the slowest addon.
+    if (query.trim()) setResults([]);
     setLoading(query.trim().length > 0 || results.length === 0);
 
     const loadCatalog = async () => {
       try {
         if (query.trim().length > 0) {
           const cleanQuery = query.trim();
-          const items = await searchCatalogs(cleanQuery, contentType, addons);
+          const items = await searchCatalogs(cleanQuery, contentType, addons, (partial) => {
+            if (isMounted) setResults(partial);
+          });
           if (isMounted) {
             if (cleanQuery.length >= 2 && items.length > 0) {
+              setRecentSearches((previous) => [cleanQuery, ...previous.filter((entry) => entry.toLocaleLowerCase() !== cleanQuery.toLocaleLowerCase())].slice(0, 6));
               onRecordSearch?.(cleanQuery);
             }
             setResults(items);
@@ -478,21 +485,24 @@ export const DiscoverScreen: React.FC<DiscoverScreenProps> = ({
               </h2>
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5">
                 {GENRE_TILES.map((genre) => (
+                  genreArtwork[genre] &&
                     <button
                       key={genre}
                       type="button"
                       onClick={() => handleGenreTile(genre)}
                       aria-pressed={selectedGenre === genre}
                       aria-label={`${interfaceLanguage === 'pt' ? 'Explorar' : 'Browse'} ${t(interfaceLanguage, genre)}`}
-                      className="relative aspect-[16/9] overflow-hidden text-left arc-card-press focus:outline-none"
+                      className="arc-discover-genre-card relative aspect-[16/9] overflow-hidden text-left arc-card-press focus:outline-none"
                       style={{
                         borderRadius: 'var(--radius-sm)',
                         backgroundColor: 'var(--color-surface-1)',
                         border: selectedGenre === genre ? '1px solid var(--color-accent)' : '0.5px solid var(--color-separator)',
                       }}
                     >
+                      <MediaImage src={genreArtwork[genre]?.background || genreArtwork[genre]?.poster} fallbackSrc={genreArtwork[genre]?.poster} mediaId={genreArtwork[genre]?.id} mediaType={genreArtwork[genre]?.type} alt="" fallbackTitle={genreArtwork[genre]?.title} className="absolute inset-0 h-full w-full object-cover" />
+                      <span className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" aria-hidden="true" />
                       <span
-                        className="absolute inset-0 flex items-center px-3 type-subheadline font-semibold"
+                        className="absolute inset-x-3 bottom-3 type-subheadline font-semibold"
                         style={{ color: '#fff' }}
                       >
                         {t(interfaceLanguage, genre)}
@@ -647,7 +657,8 @@ export const DiscoverScreen: React.FC<DiscoverScreenProps> = ({
         </div>
 
         {/* Results / Shimmer Skeleton / Empty State */}
-        {loading ? (
+        {loading && results.length > 0 && <p className="type-caption mb-2" role="status" aria-live="polite">{interfaceLanguage === 'pt' ? 'A carregar mais catálogos…' : 'Loading more catalogs…'}</p>}
+        {loading && results.length === 0 ? (
           <div className="arc-search-results-grid">
             {Array.from({ length: 8 }).map((_, idx) => (
               <div key={idx} className="space-y-1.5">

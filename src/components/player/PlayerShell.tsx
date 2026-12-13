@@ -150,7 +150,7 @@ export const PlayerShell: React.FC<VideoPlayerProps> = ({
   const [streams, setStreams] = useState<StreamSource[]>([]);
   const [subtitles, setSubtitles] = useState<SubtitleTrack[]>([]);
   const [selectedStreamIndex, setSelectedStreamIndex] = useState(0);
-  const [audioSourceMode, setAudioSourceMode] = useState<'automatic' | 'dubbed'>(settings.interfaceLanguage === 'pt' ? 'dubbed' : 'automatic');
+  const [audioSourceMode, setAudioSourceMode] = useState<'automatic' | 'dubbed'>('automatic');
   const [selectedSubUrl, setSelectedSubUrl] = useState<string>('');
   const [renderedSubtitleUrl, setRenderedSubtitleUrl] = useState('');
   const [subtitleLoading, setSubtitleLoading] = useState(false);
@@ -335,7 +335,7 @@ export const PlayerShell: React.FC<VideoPlayerProps> = ({
       if (targetEpisode !== activeEpisodeNum) setActiveEpisodeNum(targetEpisode);
       if (targetSeason) setEpisodeSeasonTab(targetSeason);
 
-      const portugueseOnly = settings.interfaceLanguage === 'pt' || audioSourceMode === 'dubbed';
+      const portugueseOnly = audioSourceMode === 'dubbed';
       const fenixFlix = addons.find((addon) => addon.id === 'com.fenixflix' && addon.enabled);
       const frostStream = addons.find((addon) => addon.id === 'com.froststream' && addon.enabled);
       const torrentio = addons.filter((addon) => addon.enabled && addon.id.toLowerCase().includes('torrentio'));
@@ -464,7 +464,7 @@ export const PlayerShell: React.FC<VideoPlayerProps> = ({
     return () => {
       isMounted = false;
     };
-  }, [item.id, item.type, activeSeasonNum, activeEpisodeNum, retryNonce, audioSourceMode, settings.interfaceLanguage, dispatchPlayback]);
+  }, [item.id, item.type, activeSeasonNum, activeEpisodeNum, retryNonce, audioSourceMode, dispatchPlayback]);
 
   const chooseAudioSourceMode = (mode: 'automatic' | 'dubbed') => {
     if (mode === audioSourceMode) return;
@@ -1124,7 +1124,7 @@ export const PlayerShell: React.FC<VideoPlayerProps> = ({
   };
 
   useEffect(() => {
-    if (settings.interfaceLanguage !== 'pt' && audioSourceMode !== 'dubbed') return;
+    if (audioSourceMode !== 'dubbed') return;
     const index = audioTrackOptions.findIndex(isPortugueseAudioTrack);
     const track = audioTrackOptions[index];
     if (!track) return;
@@ -1138,7 +1138,7 @@ export const PlayerShell: React.FC<VideoPlayerProps> = ({
       }
     }
     if (selectedAudioId !== track.id) setSelectedAudioId(track.id);
-  }, [audioSourceMode, hlsRevision, nativeTracksRevision, selectedAudioId, settings.interfaceLanguage]);
+  }, [audioSourceMode, hlsRevision, nativeTracksRevision, selectedAudioId]);
 
   const disableSubtitles = () => {
     setSelectedSubUrl('');
@@ -1528,9 +1528,9 @@ export const PlayerShell: React.FC<VideoPlayerProps> = ({
           <div className="arc-player-audio-columns">
             <section aria-label={t(settings.interfaceLanguage, 'Audio version')}>
               <h3>{settings.interfaceLanguage === 'pt' ? 'Versão' : 'Version'}</h3>
-              {settings.interfaceLanguage !== 'pt' && <button type="button" className={audioSourceMode === 'automatic' ? 'is-selected' : ''} onClick={() => chooseAudioSourceMode('automatic')}>
+              <button type="button" className={audioSourceMode === 'automatic' ? 'is-selected' : ''} onClick={() => chooseAudioSourceMode('automatic')}>
                 <span>{t(settings.interfaceLanguage, 'Automatic')}</span>{audioSourceMode === 'automatic' && <Check aria-hidden="true" />}
-              </button>}
+              </button>
             </section>
             <section aria-label={t(settings.interfaceLanguage, 'Audio tracks')}>
               <h3>{t(settings.interfaceLanguage, 'Audio')}</h3>

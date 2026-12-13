@@ -8,8 +8,6 @@ import {
   MoreHorizontal,
   Trash2,
   Film,
-  Volume2,
-  VolumeX,
 } from 'lucide-react';
 import {
   MediaItem,
@@ -22,7 +20,6 @@ import { UNIVERSES } from '../data/universes';
 import { MediaImage } from './MediaImage';
 import { t, type InterfaceLanguage } from '../services/i18n';
 import { fetchServiceCatalogs } from '../services/addonService';
-import { loadYouTubeIframeAPI, type YouTubePlayerInstance } from '../services/youtubeApi';
 
 const STREAMING_SERVICES = [
   { id: 'nfx', name: 'Netflix', logo: '/streaming-logos/netflix.svg', logoFilter: '' },
@@ -55,7 +52,6 @@ interface HomeScreenProps {
   onSelectUniverse?: (universe: UniverseCollection) => void;
   onBrowseSection: (type: 'all' | 'movie' | 'series' | 'anime') => void;
   onRemoveHistory?: (mediaId: string) => void;
-  overlaysOpen?: boolean;
 }
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
@@ -72,7 +68,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onSelectUniverse,
   onBrowseSection,
   onRemoveHistory,
-  overlaysOpen = false,
 }) => {
   const [featuredIndex, setFeaturedIndex] = useState(0);
   const [logoFailed, setLogoFailed] = useState<Record<string, boolean>>({});
@@ -81,13 +76,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [fallbackServiceItems, setFallbackServiceItems] = useState<Record<string, MediaItem[]>>({});
   const [loadingServiceId, setLoadingServiceId] = useState<string | null>(null);
   const [serviceRetry, setServiceRetry] = useState(0);
-  const [heroVisible, setHeroVisible] = useState(true);
-  const [pageVisible, setPageVisible] = useState(document.visibilityState === 'visible');
-  const [heroTrailerPlaying, setHeroTrailerPlaying] = useState(false);
-  const [heroTrailerMuted, setHeroTrailerMuted] = useState(true);
   const heroTrackRef = useRef<HTMLDivElement>(null);
-  const heroTrailerHostRef = useRef<HTMLDivElement>(null);
-  const heroTrailerPlayerRef = useRef<YouTubePlayerInstance | null>(null);
   const isHeroInteractingRef = useRef(false);
   const today = new Date();
   const rotationKey = `${today.getFullYear()}-${today.getMonth()}-${today.getDate()}`;
@@ -147,60 +136,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   }, [featured, sections, recommendations, rotationKey]);
 
   const visibleSections = sections;
-
-  useEffect(() => {
-    const node = heroTrackRef.current;
-    if (!node || typeof IntersectionObserver === 'undefined') return;
-    const observer = new IntersectionObserver(([entry]) => setHeroVisible(entry.isIntersecting), { threshold: 0.15 });
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [heroItems.length]);
-
-  useEffect(() => {
-    const update = () => setPageVisible(document.visibilityState === 'visible');
-    document.addEventListener('visibilitychange', update);
-    return () => document.removeEventListener('visibilitychange', update);
-  }, []);
-
-  useEffect(() => {
-    const videoId = heroItems[featuredIndex]?.trailerYouTubeId;
-    setHeroTrailerPlaying(false);
-    setHeroTrailerMuted(true);
-    // Keep the mobile billboard calm and legible; the title artwork stays visible
-    // instead of being cropped by an autoplaying 16:9 trailer.
-    if (!videoId || window.matchMedia('(max-width: 767px)').matches || !heroVisible || !pageVisible || overlaysOpen || window.matchMedia('(prefers-reduced-motion: reduce)').matches || !heroTrailerHostRef.current) return;
-    let cancelled = false;
-    let createdPlayer: YouTubePlayerInstance | null = null;
-    void loadYouTubeIframeAPI().then((YT) => {
-      if (cancelled || !YT?.Player || !heroTrailerHostRef.current) return;
-      try {
-        createdPlayer = new YT.Player(heroTrailerHostRef.current, {
-          videoId,
-          playerVars: { autoplay: 1, mute: 1, controls: 0, modestbranding: 1, playsinline: 1, loop: 1, playlist: videoId, rel: 0, iv_load_policy: 3, disablekb: 1 },
-          events: {
-            onReady: (event: { target: YouTubePlayerInstance }) => { event.target.mute(); event.target.playVideo(); },
-            onStateChange: (event: { data: number }) => setHeroTrailerPlaying(event.data === 1),
-            onError: () => { setHeroTrailerPlaying(false); createdPlayer?.destroy(); createdPlayer = null; },
-          },
-        });
-        heroTrailerPlayerRef.current = createdPlayer;
-      } catch { setHeroTrailerPlaying(false); }
-    });
-    return () => {
-      cancelled = true;
-      try { createdPlayer?.destroy(); } catch { /* Player may already be removed. */ }
-      if (heroTrailerPlayerRef.current === createdPlayer) heroTrailerPlayerRef.current = null;
-      setHeroTrailerPlaying(false);
-    };
-  }, [featuredIndex, heroItems, heroVisible, overlaysOpen, pageVisible]);
-
-  const toggleHeroTrailerSound = (event: React.MouseEvent<HTMLButtonElement>) => {
-    event.stopPropagation();
-    const player = heroTrailerPlayerRef.current;
-    if (!player) return;
-    if (heroTrailerMuted) player.unMute(); else player.mute();
-    setHeroTrailerMuted((muted) => !muted);
-  };
 
   const scrollToHeroIndex = (idx: number, smooth = true) => {
     const track = heroTrackRef.current;
@@ -393,7 +328,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         />
       ) : heroItems.length > 0 ? (
         <section
-          aria-label="Featured Titles"
+          aria-label={t(interfaceLanguage, 'Featured Titles')}
           className="arc-hero relative overflow-hidden group"
           style={{
             backgroundColor: 'var(--color-bg)',
@@ -449,10 +384,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     priority="high"
                     className="block md:hidden w-full h-full object-cover object-[center_24%]"
                   />
-                  {item.trailerYouTubeId && index === featuredIndex && <div className={`arc-home-trailer-frame${heroTrailerPlaying ? ' is-playing' : ''}`} aria-hidden="true"><div ref={heroTrailerHostRef} className="arc-home-trailer-host" /></div>}
-
-                  {item.trailerYouTubeId && index === featuredIndex && <button type="button" className="arc-hero-trailer-mute" aria-label={t(interfaceLanguage, heroTrailerMuted ? 'Turn on sound' : 'Mute')} onClick={toggleHeroTrailerSound}>{heroTrailerMuted ? <VolumeX aria-hidden="true" /> : <Volume2 aria-hidden="true" />}</button>}
-
                   {/* Hero Gradient Scrim */}
                   <div
                     className="arc-hero-scrim absolute inset-0 pointer-events-none"
@@ -473,7 +404,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                         onSelectItem(item);
                       }
                     }}
-                    aria-label={`View details for ${item.title}`}
+                    aria-label={`${t(interfaceLanguage, 'View details for')} ${item.title}`}
                     className="arc-hero-content absolute inset-x-0 bottom-0 z-10 cursor-pointer focus:outline-none"
                   >
                     <div className="flex flex-col items-start text-left max-w-3xl">
@@ -502,7 +433,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                         className="flex flex-wrap items-center gap-1.5 type-caption tabular-nums mb-3.5"
                         style={{ color: 'var(--color-text-secondary)' }}
                       >
-                        <span className="capitalize">{item.type}</span>
+                        <span>{item.type === 'movie' ? t(interfaceLanguage, 'Movies') : item.type === 'series' ? t(interfaceLanguage, 'TV Shows') : item.type}</span>
                         {item.year > 0 && <><span aria-hidden="true">·</span><span>{item.year}</span></>}
                         {item.genres.length > 0 && (
                           <>
@@ -541,7 +472,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                           style={{ minHeight: '44px', padding: '0 22px' }}
                         >
                           <Play className="w-4 h-4 fill-current" />
-                          <span>Play</span>
+                          <span>{t(interfaceLanguage, 'Play')}</span>
                         </button>
 
                         <button

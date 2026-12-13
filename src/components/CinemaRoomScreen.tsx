@@ -27,6 +27,7 @@ const EN = {
   offset: 'Local source offset', seconds: 'seconds', past: 'Past Screenings', noPast: 'Your ticket stubs will appear here after a screening.',
   finish: 'Save ticket stub', leave: 'Close player', titleUnavailable: 'This title is not in this device’s catalog yet.',
   preparingPlayer: 'Open the player and keep this room ready on both devices.', connectionLost: 'Room sync paused. Your playback stays local until it reconnects.',
+  changeTitle: 'Change title', titleChanged: 'Title updated. Both seats need to prepare the new selection.', readyToPlay: 'Ready to play', buffering: 'Buffering',
 };
 const PT: typeof EN = {
   title: 'Sala de Cinema', subtitle: 'Sem conta. Dois ecrãs. O mesmo momento.',
@@ -42,6 +43,7 @@ const PT: typeof EN = {
   offset: 'Ajuste local da fonte', seconds: 'segundos', past: 'Sessões anteriores', noPast: 'Os bilhetes aparecem aqui depois de uma sessão.',
   finish: 'Guardar bilhete', leave: 'Fechar leitor', titleUnavailable: 'Este título ainda não está no catálogo deste dispositivo.',
   preparingPlayer: 'Abre o leitor e mantém esta sala pronta nos dois dispositivos.', connectionLost: 'A sincronização pausou. A reprodução fica local até voltar a ligar.',
+  changeTitle: 'Alterar título', titleChanged: 'Título atualizado. Os dois lugares têm de preparar a nova escolha.', readyToPlay: 'Pronto para reproduzir', buffering: 'A carregar',
 };
 
 function makeMediaItem(snapshot: CinemaRoomSnapshot['room']['title']): MediaItem {
@@ -82,6 +84,11 @@ export const CinemaRoomScreen: React.FC<CinemaRoomScreenProps> = ({ language, it
     return url.toString();
   })() : '';
   const ownSeat = cinema.presence.find((seat) => seat.userId === cinema.identity.id);
+  const formatName = (name: string | null | undefined) => {
+    const value = name || '';
+    const automatic = value.match(/^Viewer\s+([A-Z0-9]{4})$/i);
+    return language === 'pt' && automatic ? `Pessoa ${automatic[1]}` : value || (language === 'pt' ? 'Pessoa' : 'Viewer');
+  };
   const allReady = Boolean(cinema.room && cinema.room.members.length >= cinema.room.room.capacity && cinema.room.members.every((member) => member.ready));
   const allPlayable = Boolean(allReady && cinema.presence.length >= cinema.room!.room.capacity && cinema.presence.every((seat) => seat.mediaReady));
 
@@ -127,6 +134,15 @@ export const CinemaRoomScreen: React.FC<CinemaRoomScreenProps> = ({ language, it
     finally { setBusy(false); }
   };
   const create = () => selected && guarded(() => cinema.createRoom(selected, selected.type === 'movie' ? undefined : selectedSeason, selected.type === 'movie' ? undefined : selectedEpisode));
+  const changeRoomTitle = (itemId: string, seasonOverride?: number, episodeOverride?: number) => {
+    const item = items.find((entry) => entry.id === itemId);
+    if (!item) return;
+    const season = item.seasons?.[0];
+    void guarded(async () => {
+      await cinema.changeRoomTitle(item, seasonOverride ?? season?.seasonNumber, episodeOverride ?? season?.episodes[0]?.episode);
+      setShareStatus(copy.titleChanged);
+    });
+  };
   const join = () => guarded(() => cinema.joinByCode(code));
   const share = async () => {
     if (!inviteUrl || !cinema.room) return;
@@ -148,7 +164,18 @@ export const CinemaRoomScreen: React.FC<CinemaRoomScreenProps> = ({ language, it
     if (!text) return;
     await guarded(async () => { await cinema.sendWhisper(text); setWhisperText(''); });
   };
-  const copyLink = async () => { if (!inviteUrl) return; await navigator.clipboard.writeText(inviteUrl); setShareStatus(copy.copied); };
+  const copyLink = async () => {
+    if (!inviteUrl) return;
+    try {
+      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(inviteUrl);
+      else {
+        const field = document.createElement('textarea'); field.value = inviteUrl; field.style.position = 'fixed'; field.style.opacity = '0'; document.body.appendChild(field); field.select();
+        const copied = document.execCommand('copy'); field.remove();
+        if (!copied) throw new Error(copy.error);
+      }
+      setShareStatus(copy.copied);
+    } catch { setLocalError(copy.error); }
+  };
 
   return (
     <div className={`arc-cinema-screen arc-screen${!cinema.room && selected ? ' has-cinema-submit' : ''}`}>
@@ -171,7 +198,7 @@ export const CinemaRoomScreen: React.FC<CinemaRoomScreenProps> = ({ language, it
             <div className="arc-cinema-title-picker" role="listbox" aria-label={copy.choose}>
               {filteredItems.map((item) => <button type="button" role="option" aria-selected={selectedId === item.id} key={`${item.id}:${item.type}`} className={selectedId === item.id ? 'is-selected' : ''} onClick={() => setSelectedId(item.id)}>
                 <span className="arc-cinema-picker-art"><MediaImage src={item.poster} fallbackSrc={item.background} mediaId={item.id} mediaType={item.type} alt="" fallbackTitle={item.title} className="w-full h-full object-cover" /></span>
-                <span className="arc-cinema-picker-name"><strong>{item.title}</strong><small>{item.year || (item.type === 'movie' ? 'Film' : 'Series')}</small></span>
+                <span className="arc-cinema-picker-name"><strong>{item.title}</strong><small>{item.year || (language === 'pt' ? (item.type === 'movie' ? 'Filme' : 'Série') : (item.type === 'movie' ? 'Film' : 'Series'))}</small></span>
                 {selectedId === item.id && <Check size={17} />}
               </button>)}
               {filteredItems.length === 0 && <p className="arc-cinema-muted arc-cinema-picker-empty">{copy.noTitleMatches}</p>}
@@ -198,14 +225,17 @@ export const CinemaRoomScreen: React.FC<CinemaRoomScreenProps> = ({ language, it
           {cinema.room.room.status === 'lobby' && <section className="arc-cinema-card arc-cinema-lobby">
             <div className="arc-cinema-section-title"><Users size={17} /><h2>{copy.seats}</h2></div>
             <p className="arc-cinema-muted">{copy.lobby}</p>
+            {cinema.isHost && <div className="arc-cinema-change-title"><label>{copy.changeTitle}<select value={cinema.room.room.title.id} onChange={(event) => changeRoomTitle(event.target.value)} disabled={busy}>{items.map((item) => <option key={`${item.id}:${item.type}`} value={item.id}>{item.title}</option>)}</select></label>
+              {currentItem?.seasons?.length ? <><label>{language === 'pt' ? 'Temporada' : 'Season'}<select value={cinema.room.room.episode?.season || currentItem.seasons[0].seasonNumber} onChange={(event) => { const seasonNumber = Number(event.target.value); const firstEpisode = currentItem.seasons?.find((season) => season.seasonNumber === seasonNumber)?.episodes[0]?.episode || 1; changeRoomTitle(currentItem.id, seasonNumber, firstEpisode); }} disabled={busy}>{currentItem.seasons.map((season) => <option key={season.seasonNumber} value={season.seasonNumber}>{season.seasonNumber}</option>)}</select></label><label>{language === 'pt' ? 'Episódio' : 'Episode'}<select value={cinema.room.room.episode?.episode || 1} onChange={(event) => changeRoomTitle(currentItem.id, cinema.room?.room.episode?.season || currentItem.seasons?.[0]?.seasonNumber, Number(event.target.value))} disabled={busy}>{(currentItem.seasons.find((season) => season.seasonNumber === (cinema.room?.room.episode?.season || currentItem.seasons?.[0]?.seasonNumber))?.episodes || []).map((episode) => <option key={episode.episode} value={episode.episode}>E{episode.episode} · {episode.title}</option>)}</select></label></> : null}
+            </div>}
             <div className="arc-cinema-seats">
               {Array.from({ length: Math.min(2, cinema.room.room.capacity) }, (_, index) => {
                 const member = cinema.room!.members[index];
                 const seat = member ? cinema.presence.find((entry) => entry.userId === member.user_id) : undefined;
                 const mine = member?.user_id === cinema.identity.id;
                 return <div className="arc-cinema-seat" key={member?.user_id || `empty-${index}`}>
-                  <div className={`arc-cinema-avatar${member ? ' is-filled' : ''}`}>{member?.display_name?.slice(0, 1).toUpperCase() || <Users size={18} />}</div>
-                  <div className="arc-cinema-seat-label"><strong>{member?.display_name || (language === 'pt' ? 'Lugar livre' : 'Open seat')}{mine ? (language === 'pt' ? ' (tu)' : ' (you)') : ''}</strong><span>{member ? (member.ready ? copy.ready : copy.notReady) : copy.offline}{seat?.mediaReady ? ' · Ready to play' : ''}{seat?.buffering ? ' · Buffering' : ''}</span></div>
+                  <div className={`arc-cinema-avatar${member ? ' is-filled' : ''}`}>{member ? formatName(member.display_name).slice(0, 1).toUpperCase() : <Users size={18} />}</div>
+                  <div className="arc-cinema-seat-label"><strong>{member ? formatName(member.display_name) : (language === 'pt' ? 'Lugar livre' : 'Open seat')}{mine ? (language === 'pt' ? ' (tu)' : ' (you)') : ''}</strong><span>{member ? (member.ready ? copy.ready : copy.notReady) : copy.offline}{seat?.mediaReady ? ` · ${copy.readyToPlay}` : ''}{seat?.buffering ? ` · ${copy.buffering}` : ''}</span></div>
                   {member?.ready && <Check size={17} className="arc-cinema-seat-check" />}
                 </div>;
               })}

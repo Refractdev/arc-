@@ -8,10 +8,11 @@ interface Whisper { id: string; userId: string; displayName: string; text: strin
 interface CinemaIdentity { id: string; displayName: string; }
 interface RoomContextValue {
   room: CinemaRoomSnapshot | null; presence: PresenceSeat[]; reactions: CinemaReaction[]; whispers: Whisper[];
-  screenings: CinemaScreening[]; connected: boolean; error: string; serverNowMs: number;
+  screenings: CinemaScreening[]; connected: boolean; error: string; serverNowMs: number; isHost: boolean;
   localOffsetSeconds: number; sharedPositionMs: number; identity: CinemaIdentity; hasCustomName: boolean;
   setDisplayName: (name: string) => void; setLocalOffsetSeconds: (value: number) => void;
   createRoom: (item: MediaItem, season?: number, episode?: number) => Promise<void>;
+  changeRoomTitle: (item: MediaItem, season?: number, episode?: number) => Promise<void>;
   joinByCode: (code: string) => Promise<void>; setReady: (ready: boolean) => Promise<void>;
   beginCountdown: () => Promise<void>; sendAction: (action: CinemaAction, positionMs?: number, season?: number, episode?: number) => Promise<void>;
   sendReaction: (emoji: string, positionMs: number) => Promise<void>; sendWhisper: (text: string) => Promise<void>;
@@ -29,6 +30,7 @@ type RoomMessage =
   | { type: 'end' };
 
 const RoomContext = createContext<RoomContextValue | null>(null);
+const RoomActionsContext = createContext<Pick<RoomContextValue, 'setMediaReady' | 'setBuffering'> | null>(null);
 const EMOJIS = ['❤️', '😂', '😮', '😭', '👏', '🔥'];
 const ROOM_CODE_LENGTH = 12;
 const SCREENING_KEY = 'arc-cinema-screenings-v1';
@@ -128,7 +130,16 @@ export const CinemaRoomProvider: React.FC<React.PropsWithChildren> = ({ children
       } else sendMessage({ type: 'snapshot', snapshot, senderId: identityId });
       return;
     }
-    if (packet.type === 'snapshot' && packet.senderId !== identityId) { adoptSnapshot(packet.snapshot); return; }
+    if (packet.type === 'snapshot' && packet.senderId !== identityId) {
+      const previous = roomRef.current;
+      const changedTitle = Boolean(previous && (previous.room.title.id !== packet.snapshot.room.title.id || previous.room.episode?.season !== packet.snapshot.room.episode?.season || previous.room.episode?.episode !== packet.snapshot.room.episode?.episode));
+      adoptSnapshot(packet.snapshot);
+      if (changedTitle) {
+        localReadyRef.current = false; mediaReadyRef.current = false; bufferingRef.current = false;
+        updatePresence(packet.snapshot.members.map((member) => ({ userId: member.user_id, displayName: member.display_name || `Viewer ${member.user_id.slice(0, 4)}`, ready: false, mediaReady: false, buffering: false })));
+      }
+      return;
+    }
     if (packet.type === 'presence') {
       updatePresence([...presenceRef.current.filter((entry) => entry.userId !== packet.seat.userId), packet.seat]);
       const current = roomRef.current;
@@ -229,6 +240,16 @@ export const CinemaRoomProvider: React.FC<React.PropsWithChildren> = ({ children
     window.history.replaceState({}, '', roomUrl.toString());
   }, [bindConnection, closePeer, identity.displayName, identityId]);
 
+  const changeRoomTitle = useCallback(async (item: MediaItem, season?: number, episode?: number) => {
+    const current = roomRef.current;
+    if (!current || !hostRef.current || current.room.status !== 'lobby') throw new Error('Só o anfitrião pode alterar o título durante a espera.');
+    const episodeInfo = season && episode ? { season, episode, title: item.seasons?.find((row) => row.seasonNumber === season)?.episodes.find((entry) => entry.episode === episode)?.title } : null;
+    const next = { ...current, room: { ...current.room, title: toCinemaTitle(item), episode: episodeInfo }, members: current.members.map((member) => ({ ...member, ready: false })) };
+    updatePresence(presenceRef.current.map((seat) => ({ ...seat, ready: false, mediaReady: false, buffering: false })));
+    localReadyRef.current = false; mediaReadyRef.current = false; bufferingRef.current = false;
+    publishSnapshot(next);
+  }, [publishSnapshot, updatePresence]);
+
   const setReady = useCallback(async (ready: boolean) => {
     localReadyRef.current = ready; publishPresence({ ready });
     const current = roomRef.current;
@@ -298,9 +319,11 @@ export const CinemaRoomProvider: React.FC<React.PropsWithChildren> = ({ children
   const setDisplayName = useCallback((value: string) => { const clean = value.trim().slice(0, 32); setName(clean); localStorage.setItem(NAME_KEY, clean); }, []);
 
   useEffect(() => {
+    const timedRoom = room?.room.status === 'playing' || Boolean(room?.playback.intermission_until);
+    if (!timedRoom) return;
     const interval = window.setInterval(() => setClockNowMs(Date.now()), 500);
     return () => window.clearInterval(interval);
-  }, []);
+  }, [room?.room.status, room?.playback.intermission_until]);
   useEffect(() => {
     const onUnload = () => { peerRef.current?.destroy(); };
     window.addEventListener('beforeunload', onUnload);
@@ -312,17 +335,26 @@ export const CinemaRoomProvider: React.FC<React.PropsWithChildren> = ({ children
     setOffset(Number.isFinite(saved) ? Math.max(-180, Math.min(180, saved)) : 0);
   }, [room?.room.id]);
 
+  const setMediaReady = useCallback((ready: boolean) => updateLocalPresence('mediaReady', ready), [updateLocalPresence]);
+  const setBuffering = useCallback((buffering: boolean) => updateLocalPresence('buffering', buffering), [updateLocalPresence]);
+  const actions = useMemo(() => ({ setMediaReady, setBuffering }), [setMediaReady, setBuffering]);
   const value = useMemo<RoomContextValue>(() => ({
-    room, presence, reactions, whispers, screenings, connected, error, serverNowMs, localOffsetSeconds, sharedPositionMs, identity, hasCustomName: Boolean(displayName.trim()),
-    setDisplayName, setLocalOffsetSeconds, createRoom, joinByCode, setReady, beginCountdown, sendAction, sendReaction, sendWhisper,
+    room, presence, reactions, whispers, screenings, connected, error, serverNowMs, isHost: Boolean(room && room.members[0]?.user_id === identityId), localOffsetSeconds, sharedPositionMs, identity, hasCustomName: Boolean(displayName.trim()),
+    setDisplayName, setLocalOffsetSeconds, createRoom, changeRoomTitle, joinByCode, setReady, beginCountdown, sendAction, sendReaction, sendWhisper,
     startIntermission, resumeFromIntermission, finishScreening, refresh,
-    setMediaReady: (ready) => updateLocalPresence('mediaReady', ready), setBuffering: (buffering) => updateLocalPresence('buffering', buffering),
-  }), [room, presence, reactions, whispers, screenings, connected, error, serverNowMs, localOffsetSeconds, sharedPositionMs, identity, displayName, setDisplayName, setLocalOffsetSeconds, createRoom, joinByCode, setReady, beginCountdown, sendAction, sendReaction, sendWhisper, startIntermission, resumeFromIntermission, finishScreening, refresh, updateLocalPresence]);
-  return <RoomContext.Provider value={value}>{children}</RoomContext.Provider>;
+    setMediaReady, setBuffering,
+  }), [room, presence, reactions, whispers, screenings, connected, error, serverNowMs, localOffsetSeconds, sharedPositionMs, identity, displayName, setDisplayName, setLocalOffsetSeconds, createRoom, changeRoomTitle, joinByCode, setReady, beginCountdown, sendAction, sendReaction, sendWhisper, startIntermission, resumeFromIntermission, finishScreening, refresh, setMediaReady, setBuffering]);
+  return <RoomActionsContext.Provider value={actions}><RoomContext.Provider value={value}>{children}</RoomContext.Provider></RoomActionsContext.Provider>;
 };
 
 export function useCinemaRoom() {
   const value = useContext(RoomContext);
   if (!value) throw new Error('useCinemaRoom must be used inside CinemaRoomProvider.');
+  return value;
+}
+
+export function useCinemaRoomActions() {
+  const value = useContext(RoomActionsContext);
+  if (!value) throw new Error('useCinemaRoomActions must be used inside CinemaRoomProvider.');
   return value;
 }

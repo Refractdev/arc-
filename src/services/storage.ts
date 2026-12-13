@@ -20,7 +20,7 @@ export const FENIXFLIX_MANIFEST_URL = 'https://fenixflix.fenixhub.online/qualiti
 export const FROSTSTREAM_MANIFEST_URL = 'https://froststream.cc/manifest.json';
 
 export const DEFAULT_SETTINGS: AppSettings = {
-  interfaceLanguage: 'en',
+  interfaceLanguage: 'pt',
   defaultQuality: '1080p',
   autoPlayNext: true,
   subtitleSize: 'medium',

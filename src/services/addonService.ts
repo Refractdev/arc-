@@ -755,7 +755,8 @@ export async function fetchHomeSections(
 export async function searchCatalogs(
   query: string,
   typeFilter: 'all' | 'movie' | 'series' | 'anime',
-  enabledAddons: AddonManifest[]
+  enabledAddons: AddonManifest[],
+  onUpdate?: (items: MediaItem[]) => void
 ): Promise<MediaItem[]> {
   const cinemetaAddon = enabledAddons.find(
     (a) => a.id === 'com.linvo.cinemeta' || a.transportUrl.includes('cinemeta')
@@ -800,37 +801,37 @@ export async function searchCatalogs(
     }
   }
 
-  const resultsNested = await Promise.all(queries);
-  const merged = new Map<string, MediaItem>();
-
-  for (const list of resultsNested) {
-    for (const item of list) {
-      if (
-        typeFilter === 'anime' &&
-        item.type !== 'anime' &&
-        !item.genres.includes('Animation')
-      ) {
-        continue;
-      }
-      if (!merged.has(item.id)) {
-        merged.set(item.id, item);
+  const resultBuckets: MediaItem[][] = queries.map(() => []);
+  const mergeAndFilter = () => {
+    const merged = new Map<string, MediaItem>();
+    for (const list of resultBuckets) {
+      for (const item of list) {
+        if (typeFilter === 'anime' && item.type !== 'anime' && !item.genres.includes('Animation')) continue;
+        if (!merged.has(item.id)) merged.set(item.id, item);
       }
     }
-  }
+    const normalizeSearchText = (value: string) => value
+      .toLocaleLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim();
+    const normalizedQuery = normalizeSearchText(query);
+    const queryTerms = normalizedQuery.split(/\s+/).filter(Boolean);
+    return Array.from(merged.values()).filter((item) =>
+      queryTerms.every((term) => normalizeSearchText(`${item.title} ${item.description || ''}`).includes(term))
+    );
+  };
 
-  const normalizeSearchText = (value: string) => value
-    .toLocaleLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim();
-  const normalizedQuery = normalizeSearchText(query);
-  if (!normalizedQuery) return [];
-  const queryTerms = normalizedQuery.split(/\s+/);
-
-  return Array.from(merged.values()).filter((item) =>
-    queryTerms.every((term) => normalizeSearchText(`${item.title} ${item.description || ''}`).includes(term))
-  );
+  await Promise.all(queries.map(async (request, index) => {
+    try {
+      resultBuckets[index] = await request;
+      onUpdate?.(mergeAndFilter());
+    } catch {
+      resultBuckets[index] = [];
+    }
+  }));
+  return mergeAndFilter();
 }
 
 export async function fetchMetaDetails(

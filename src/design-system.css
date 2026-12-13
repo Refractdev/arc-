@@ -2357,3 +2357,34 @@
 @media (min-width: 481px) and (max-width: 767px) {
   .arc-library-poster-grid { grid-template-columns: repeat(3,minmax(0,1fr)); }
 }
+
+/* Web polish: docked bottom navigation, quick artwork recovery, and responsive room editing. */
+@media (max-width: 767px) {
+  .arc-tab-bar {
+    right: 0;
+    bottom: 0;
+    left: 0;
+    height: calc(68px + var(--safe-bottom));
+    padding-bottom: var(--safe-bottom);
+    border: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .arc-tab-bar > div { height: 68px !important; padding-inline: max(12px,var(--safe-left)) max(12px,var(--safe-right)); border: 1px solid rgba(255,255,255,.12); border-radius: 999px; background: rgba(12,12,14,.97); }
+  .arc-tab-item { min-height: 52px; border-radius: 999px; }
+  .arc-tab-item[aria-current='page'] { background: rgba(255,255,255,.1); }
+  .arc-screen { padding-bottom: calc(82px + var(--safe-bottom)); }
+  .arc-home-shell .arc-hero { height: min(72dvh,650px); min-height: 480px; max-height: 650px; }
+  .arc-hero-slide img { object-position: center top; }
+  .arc-home-shell .arc-hero-content { padding-bottom: 40px !important; }
+}
+.arc-details-poster-glow { position:absolute; z-index:0; inset:-8%; background-position:center 24%; background-size:cover; filter:blur(28px) saturate(1.12); opacity:.36; transform:scale(1.12); }
+.arc-details-hero > .relative.overflow-hidden { position:relative; z-index:1; }
+.arc-cinema-change-title { display:flex; flex-wrap:wrap; gap:10px; margin:14px 0; }
+.arc-cinema-change-title label { display:grid; min-width:min(100%,180px); flex:1 1 180px; gap:6px; color:var(--color-text-secondary); font-size:12px; }
+.arc-cinema-change-title select { min-height:42px; width:100%; padding:0 12px; border:1px solid var(--color-separator-strong); border-radius:10px; color:var(--color-text-primary); background:var(--color-surface-2); }
+.arc-discover-genre-card:has(.arc-image-failed) { display:none; }

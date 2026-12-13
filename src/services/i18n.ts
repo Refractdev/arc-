@@ -83,6 +83,11 @@ const portuguese: Record<string, string> = {
   Comedy: 'Com\u00e9dia', Crime: 'Crime', Documentary: 'Document\u00e1rio', Drama: 'Drama',
   Family: 'Fam\u00edlia', Fantasy: 'Fantasia', Horror: 'Terror',
   Mystery: 'Mist\u00e9rio', Romance: 'Romance', 'Sci-Fi': 'Fic\u00e7\u00e3o cient\u00edfica', Thriller: 'Suspense',
+  'Install ARC on iPhone': 'Instalar o ARC no iPhone', 'Install ARC': 'Instalar o ARC', 'Install ARC in Safari': 'Instalar o ARC no Safari',
+  'Featured Titles': 'Títulos em destaque', 'View details for': 'Ver informações de',
+  'Add ARC to your Home Screen for a full-screen app experience.': 'Adiciona o ARC ao ecr\u00e3 principal para uma experi\u00eancia em ecr\u00e3 inteiro.',
+  '1. Tap the Share button in Safari.': '1. Toca em Partilhar no Safari.', '2. Tap Add to Home Screen.': '2. Toca em Adicionar ao ecr\u00e3 principal.',
+  'In Safari, choose File, then Add to Dock to install ARC as an app.': 'No Safari, escolhe Ficheiro e, em seguida, Adicionar \u00e0 Dock para instalar o ARC como aplica\u00e7\u00e3o.',
 };
 
 export function t(language: InterfaceLanguage | undefined, text: string): string {

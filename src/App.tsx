@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   MediaItem,
   LibraryEntry,
@@ -36,23 +36,26 @@ import {
   fetchPersonalizedRecommendations,
 } from './services/addonService';
 import { Navigation, NavTab } from './components/Navigation';
-import { HomeScreen } from './components/HomeScreen';
-import { DiscoverScreen } from './components/DiscoverScreen';
-import { BrowseScreen } from './components/BrowseScreen';
-import { LibraryScreen } from './components/LibraryScreen';
-import { SettingsScreen } from './components/SettingsScreen';
-import { DetailsModal } from './components/DetailsModal';
-import { UniverseModal } from './components/UniverseModal';
-import { VideoPlayer } from './components/VideoPlayer';
-import { OfflineIndicator } from './components/PWAInstallBanner';
-import { CinemaRoomScreen } from './components/CinemaRoomScreen';
-import { useCinemaRoom } from './components/CinemaRoomProvider';
+import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallBanner';
+import { useCinemaRoomActions } from './components/CinemaRoomProvider';
+import { t } from './services/i18n';
+
+const HomeScreen = lazy(() => import('./components/HomeScreen').then((module) => ({ default: module.HomeScreen })));
+const DiscoverScreen = lazy(() => import('./components/DiscoverScreen').then((module) => ({ default: module.DiscoverScreen })));
+const BrowseScreen = lazy(() => import('./components/BrowseScreen').then((module) => ({ default: module.BrowseScreen })));
+const LibraryScreen = lazy(() => import('./components/LibraryScreen').then((module) => ({ default: module.LibraryScreen })));
+const SettingsScreen = lazy(() => import('./components/SettingsScreen').then((module) => ({ default: module.SettingsScreen })));
+const DetailsModal = lazy(() => import('./components/DetailsModal').then((module) => ({ default: module.DetailsModal })));
+const UniverseModal = lazy(() => import('./components/UniverseModal').then((module) => ({ default: module.UniverseModal })));
+const VideoPlayer = lazy(() => import('./components/VideoPlayer').then((module) => ({ default: module.VideoPlayer })));
+const CinemaRoomScreen = lazy(() => import('./components/CinemaRoomScreen').then((module) => ({ default: module.CinemaRoomScreen })));
 
 export default function App() {
-  const cinema = useCinemaRoom();
   const [currentTab, setCurrentTab] = useState<NavTab>(() =>
     new URLSearchParams(window.location.search).has('room') ? 'cinema' : 'home'
   );
+  const [visitedTabs, setVisitedTabs] = useState<Set<NavTab>>(() => new Set([new URLSearchParams(window.location.search).has('room') ? 'cinema' : 'home']));
+  const cinemaActions = useCinemaRoomActions();
   const [settingsReturnTab, setSettingsReturnTab] = useState<NavTab>('home');
   const tabScrollPositions = useRef<Record<NavTab, number>>({ home: 0, explore: 0, discover: 0, library: 0, cinema: 0, settings: 0 });
   const [exploreType, setExploreType] = useState<'all' | 'movie' | 'series'>('all');
@@ -84,6 +87,19 @@ export default function App() {
 
   const [featured, setFeatured] = useState<MediaItem[]>([]);
   const [homeSections, setHomeSections] = useState<CatalogSection[]>([]);
+  const genreArtwork = useMemo(() => {
+    const genres = ['Action', 'Adventure', 'Comedy', 'Drama', 'Sci-Fi', 'Horror', 'Thriller', 'Romance', 'Animation', 'Crime'];
+    const items = [...featured, ...homeSections.flatMap((section) => section.items)];
+    return Object.fromEntries(genres.map((genre) => {
+      const aliases: Record<string, string[]> = {
+        Action: ['action', 'action adventure'], Adventure: ['adventure', 'action adventure'],
+        'Sci-Fi': ['sci fi', 'science fiction'], Animation: ['animation', 'animated'], Thriller: ['thriller', 'suspense'],
+      };
+      const expected = aliases[genre] || [genre.toLocaleLowerCase()];
+      const match = items.find((item) => item.genres.some((itemGenre) => expected.includes(itemGenre.toLocaleLowerCase().replace(/[^a-z0-9]+/g, ' ').trim())));
+      return [genre, match];
+    })) as Record<string, MediaItem | undefined>;
+  }, [featured, homeSections]);
   const cinemaItems = useMemo(() => {
     const candidates = [...featured, ...homeSections.flatMap((section) => section.items)];
     return Array.from(new Map(candidates.map((item) => [`${item.type}:${item.id}`, item])).values());
@@ -96,6 +112,7 @@ export default function App() {
   const progressSaveRef = useRef(0);
 
   const switchTab = (tab: NavTab) => {
+    setVisitedTabs((current) => current.has(tab) ? current : new Set(current).add(tab));
     if (tab === 'home') {
       tabScrollPositions.current.home = 0;
       setHomeResetKey((key) => key + 1);
@@ -435,6 +452,7 @@ export default function App() {
       <Navigation
         currentTab={currentTab}
         interfaceLanguage={settings.interfaceLanguage}
+        installAction={<PWAInstallButton interfaceLanguage={settings.interfaceLanguage} />}
         onSearch={() => switchTab('discover')}
         onOpenSettings={() => switchTab('settings')}
         onTabChange={(tab) => {
@@ -444,8 +462,9 @@ export default function App() {
         }}
       />
 
+      <Suspense fallback={<div className="min-h-[45dvh]" aria-busy="true" aria-label={t(settings.interfaceLanguage, 'Loading...')} />}>
       <main>
-        <div className={currentTab === 'home' ? 'block arc-tab-content' : 'hidden'}>
+        {visitedTabs.has('home') && <div className={currentTab === 'home' ? 'block arc-tab-content' : 'hidden'}>
           <HomeScreen
             interfaceLanguage={settings.interfaceLanguage}
             resetViewKey={homeResetKey}
@@ -462,11 +481,10 @@ export default function App() {
             onSelectUniverse={setSelectedUniverse}
             onBrowseSection={handleBrowseSection}
             onRemoveHistory={handleRemoveHistory}
-            overlaysOpen={Boolean(selectedItem || selectedUniverse || playingItem)}
           />
-        </div>
+        </div>}
 
-        <div className={currentTab === 'explore' ? 'block arc-tab-content' : 'hidden'}>
+        {visitedTabs.has('explore') && <div className={currentTab === 'explore' ? 'block arc-tab-content' : 'hidden'}>
           <BrowseScreen
             language={settings.interfaceLanguage}
             type={exploreType}
@@ -484,21 +502,22 @@ export default function App() {
               switchTab('discover');
             }}
           />
-        </div>
+        </div>}
 
-        <div className={currentTab === 'discover' ? 'block arc-tab-content' : 'hidden'}>
+        {visitedTabs.has('discover') && <div className={currentTab === 'discover' ? 'block arc-tab-content' : 'hidden'}>
           <DiscoverScreen
             interfaceLanguage={settings.interfaceLanguage}
             addons={addons}
+            genreArtwork={genreArtwork}
             initialType={discoverType}
             onSelectItem={setSelectedItem}
             onPlayItem={(item) => startPlayback(item)}
             onRecordSearch={handleRecordSearch}
             onOpenSettings={() => switchTab('settings')}
           />
-        </div>
+        </div>}
 
-        <div className={currentTab === 'library' ? 'block arc-tab-content' : 'hidden'}>
+        {visitedTabs.has('library') && <div className={currentTab === 'library' ? 'block arc-tab-content' : 'hidden'}>
             <LibraryScreen
               interfaceLanguage={settings.interfaceLanguage}
               library={library}
@@ -512,9 +531,9 @@ export default function App() {
               onBrowseDiscover={() => switchTab('explore')}
               onOpenSettings={() => switchTab('settings')}
             />
-        </div>
+        </div>}
 
-        <div className={currentTab === 'settings' ? 'block arc-tab-content' : 'hidden'}>
+        {visitedTabs.has('settings') && <div className={currentTab === 'settings' ? 'block arc-tab-content' : 'hidden'}>
             <SettingsScreen
               addons={addons}
               settings={settings}
@@ -526,9 +545,9 @@ export default function App() {
               onNotify={showToast}
               onBack={() => switchTab(settingsReturnTab)}
             />
-        </div>
+        </div>}
 
-        <div className={currentTab === 'cinema' ? 'block arc-tab-content' : 'hidden'}>
+        {visitedTabs.has('cinema') && <div className={currentTab === 'cinema' ? 'block arc-tab-content' : 'hidden'}>
           <CinemaRoomScreen
             language={settings.interfaceLanguage}
             items={cinemaItems}
@@ -537,12 +556,12 @@ export default function App() {
               startPlayback(item, season, episode, 0);
             }}
             onClosePlayer={() => {
-              cinema.setMediaReady(false);
+              cinemaActions.setMediaReady(false);
               setPlayingItem(null);
               setCinemaPlayerMode(false);
             }}
           />
-        </div>
+        </div>}
       </main>
 
       {selectedUniverse && (
@@ -589,7 +608,7 @@ export default function App() {
           onClose={() => {
             progressSaveRef.current = 0;
             setPlayingItem(null);
-            if (cinemaPlayerMode) cinema.setMediaReady(false);
+            if (cinemaPlayerMode) cinemaActions.setMediaReady(false);
             setCinemaPlayerMode(false);
           }}
           onUpdateProgress={handleUpdateProgress}
@@ -601,6 +620,7 @@ export default function App() {
           cinemaEnabled={cinemaPlayerMode}
         />
       )}
+      </Suspense>
 
       {toast && (
         <div

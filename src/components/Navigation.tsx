@@ -11,6 +11,7 @@ interface NavigationProps {
   onSearch?: () => void;
   onOpenSettings?: () => void;
   interfaceLanguage: InterfaceLanguage;
+  installAction?: React.ReactNode;
 }
 
 const DESKTOP_ITEMS: {
@@ -41,14 +42,24 @@ export const Navigation: React.FC<NavigationProps> = ({
   onSearch,
   onOpenSettings,
   interfaceLanguage,
+  installAction,
 }) => {
   const [scrolled, setScrolled] = useState(false);
+  const [mobileViewport, setMobileViewport] = useState(false);
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 24);
     onScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 767px)');
+    const update = () => setMobileViewport(media.matches);
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
   }, []);
 
   return (
@@ -92,6 +103,7 @@ export const Navigation: React.FC<NavigationProps> = ({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          {!mobileViewport && installAction}
           <button
             type="button"
             onClick={onSearch ?? (() => onTabChange('discover'))}
@@ -119,6 +131,7 @@ export const Navigation: React.FC<NavigationProps> = ({
           <ArcLogo size="md" showWordmark={false} /><span>arc</span>
         </button>
         <div className="arc-mobile-header-actions">
+          {mobileViewport && installAction}
           <button type="button" className="arc-mobile-header-search" onClick={onSearch ?? (() => onTabChange('discover'))} aria-label={t(interfaceLanguage, 'Search')}>
             <Search />
           </button>
