@@ -86,6 +86,8 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     private var receivedPlaybackTime = false
     private var pendingNativeSeek: UUID?
     private var noticeTask: Task<Void, Never>?
+    private var vlcSeekTask: Task<Void, Never>?
+    private var pendingVLCSeek: Double?
     private var vlcPiPTask: Task<Void, Never>?
     private weak var vlcSurface: VLCVideoSurface?
     private var pipRequested = false
@@ -764,13 +766,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     func seek(_ value: Double, notify: Bool = true) {
         guard value.isFinite else { return }
         if backend == .vlc && !vlc.isSeekable {
-            notice = "Esta fonte não permite avançar o vídeo."
-            noticeTask?.cancel()
-            noticeTask = Task { [weak self] in
-                try? await Task.sleep(for: .seconds(3))
-                guard !Task.isCancelled else { return }
-                self?.notice = nil
-            }
+            showNotice("Esta fonte não permite avançar o vídeo.")
             return
         }
         noticeTask?.cancel()
@@ -779,6 +775,17 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         let target = max(0, duration > 0 ? min(value, duration) : value)
         position = target
         if backend == .vlc {
+            pendingVLCSeek = target
+            loading = true
+            vlcSeekTask?.cancel()
+            vlcSeekTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(8))
+                guard let self, !Task.isCancelled, self.pendingVLCSeek != nil else { return }
+                self.pendingVLCSeek = nil
+                self.position = max(0, Double(self.vlc.time.intValue) / 1000)
+                self.loading = false
+                self.showNotice("Não foi possível avançar nesta fonte.")
+            }
             if duration > 0 { vlc.position = Float(target / duration) }
             else { vlc.time = VLCTime(int: Int32(target * 1000)) }
         } else {
@@ -797,6 +804,16 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
             }
         }
         if notify { onTransport?(target, playing, speed) }
+    }
+
+    private func showNotice(_ message: String) {
+        notice = message
+        noticeTask?.cancel()
+        noticeTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled else { return }
+            self?.notice = nil
+        }
     }
 
     func setSpeed(_ value: Float) {
@@ -831,6 +848,12 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
 
     private func update(position current: Double, duration known: Double) {
         guard current.isFinite else { return }
+        if let target = pendingVLCSeek {
+            guard abs(current - target) <= 3 else { return }
+            pendingVLCSeek = nil
+            vlcSeekTask?.cancel()
+            loading = vlc.state == .buffering
+        }
         if initialOffset > 0, current + 1 < initialOffset {
             resumeVLCIfSeekable()
             if !vlcResumeIssued, current >= 3 {
@@ -862,11 +885,13 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     private func showPlayingVideo() {
         playbackStarted = true
         playing = true
-        if pendingNativeSeek == nil { loading = false }
+        if pendingNativeSeek == nil && pendingVLCSeek == nil { loading = false }
     }
 
     func stop() {
         noticeTask?.cancel()
+        vlcSeekTask?.cancel()
+        pendingVLCSeek = nil
         requestGeneration = UUID()
         attemptGeneration = UUID()
         selectTask?.cancel()
@@ -893,6 +918,8 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     }
 
     private func stopPlayback(keepSourceList: Bool) {
+        vlcSeekTask?.cancel()
+        pendingVLCSeek = nil
         pendingNativeSeek = nil
         frameObservation?.invalidate(); frameObservation = nil
         loadTask?.cancel(); subtitleTask?.cancel()
