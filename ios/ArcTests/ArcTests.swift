@@ -30,6 +30,14 @@ final class ArcTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(MetaPreview.self, from: data).youtubeTrailerIDs, ["dQw4w9WgXcQ", "abcdefghijk"])
     }
 
+    func testTorrentEntriesKeepDifferentFileIndexes() throws {
+        let data = Data(#"[{"infoHash":"ABC","fileIdx":0,"addonName":"Cotonet"},{"infoHash":"abc","fileIdx":0,"addonName":"Torrentio"},{"infoHash":"abc","fileIdx":1,"addonName":"Torrentio"}]"#.utf8)
+        let sources = try JSONDecoder().decode([StreamSource].self, from: data)
+        let ranked = StreamResolver.rank(sources, preferences: Preferences())
+        XCTAssertEqual(ranked.count, 2)
+        XCTAssertEqual(Set(ranked.compactMap(\.fileIdx)), Set([0, 1]))
+    }
+
     func testSubtitleFormats() {
         let srt = "1\r\n00:00:01,200 --> 00:00:04,000\r\nOlá <i>arc</i>\r\n\r\n2\r\n00:00:05,000 --> 00:00:06,000\r\nA seguir"
         let cues = SubtitleParser.parse(srt)

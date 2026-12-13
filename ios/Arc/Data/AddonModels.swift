@@ -175,7 +175,9 @@ struct MetaPreview: Codable, Identifiable, Hashable {
             ?? (try? aliases.decode(String.self, forKey: .firstAirDate))
         alternateTitles = (try? c.decode([String].self, forKey: .alternateTitles))
             ?? (try? aliases.decode([String].self, forKey: .aliases))
-        popularity = string(.popularity).flatMap { Double($0) }.flatMap { $0.isFinite ? $0 : nil }
+        let score = (try? c.decode(Double.self, forKey: .popularity))
+            ?? (try? c.decode(String.self, forKey: .popularity)).flatMap { Double($0) }
+        popularity = score.flatMap { $0.isFinite ? $0 : nil }
     }
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
