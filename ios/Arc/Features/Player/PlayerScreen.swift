@@ -74,17 +74,28 @@ struct PlayerScreen: View {
                         Spacer(minLength: 8)
                         VStack(spacing: 10) {
                             Slider(
-                                value: Binding(get: { scrubbing ? scrub : engine.position }, set: { scrub = $0 }),
+                                value: Binding(get: { scrubbing ? scrub : min(engine.position, max(1, engine.duration)) }, set: { value in
+                                    scrub = value
+                                    if !scrubbing { engine.seek(value) }
+                                }),
                                 in: 0...max(1, engine.duration)
                             ) { editing in
-                                scrubbing = editing
-                                if !editing { engine.seek(scrub); scheduleHide() }
+                                if editing {
+                                    scrub = min(engine.position, max(1, engine.duration))
+                                    scrubbing = true
+                                    hideTask?.cancel()
+                                } else if scrubbing {
+                                    engine.seek(scrub)
+                                    scrubbing = false
+                                    scheduleHide()
+                                }
                             }
+                            .disabled(engine.duration <= 0)
                             .tint(Theme.accent)
                             .accessibilityLabel("Posição do vídeo")
 
                             HStack {
-                                Text(time(engine.position))
+                                Text(time(scrubbing ? scrub : engine.position))
                                 Spacer()
                                 if engine.torrentRate > 0 {
                                     Label("\(engine.torrentRate / 1024) KB/s", systemImage: "arrow.down.circle")

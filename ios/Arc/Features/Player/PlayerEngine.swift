@@ -74,6 +74,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     private var requestGeneration = UUID()
     private var attemptGeneration = UUID()
     private var receivedPlaybackTime = false
+    private var pendingNativeSeek: UUID?
     private var vlcPiPTask: Task<Void, Never>?
     private weak var vlcSurface: VLCVideoSurface?
     private var pipRequested = false
@@ -635,14 +636,23 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     }
 
     func seek(_ value: Double, notify: Bool = true) {
+        guard value.isFinite else { return }
         let target = max(0, duration > 0 ? min(value, duration) : value)
+        position = target
         if backend == .vlc {
             if duration > 0 { vlc.position = Float(target / duration) }
             else { vlc.time = VLCTime(int: Int32(target * 1000)) }
         } else {
-            player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+            let seekID = UUID()
+            pendingNativeSeek = seekID
+            let tolerance = CMTime(seconds: 0.25, preferredTimescale: 600)
+            player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: tolerance, toleranceAfter: tolerance) { [weak self] _ in
+                Task { @MainActor in
+                    guard let self, self.pendingNativeSeek == seekID else { return }
+                    self.pendingNativeSeek = nil
+                }
+            }
         }
-        position = target
         if notify { onTransport?(target, playing, speed) }
     }
 
@@ -665,7 +675,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
 
     private func tick(_ time: CMTime) {
         let current = time.seconds
-        guard player.currentItem != nil, current.isFinite else { return }
+        guard player.currentItem != nil, pendingNativeSeek == nil, current.isFinite else { return }
         markPlaybackProgress(at: current)
         position = current
         if let value = player.currentItem?.duration.seconds, value.isFinite { duration = max(0, value) }
@@ -714,6 +724,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     }
 
     private func stopPlayback(keepSourceList: Bool) {
+        pendingNativeSeek = nil
         frameObservation?.invalidate(); frameObservation = nil
         loadTask?.cancel(); subtitleTask?.cancel(); stallTask?.cancel()
         status?.invalidate(); status = nil
