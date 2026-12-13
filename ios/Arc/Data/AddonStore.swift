@@ -47,9 +47,9 @@ final class AddonStore: ObservableObject {
     private let playbackLog = Logger(subsystem: "dev.refract.arc", category: "Sources")
     func configure(_ context: ModelContext) { self.context = context }
     func refreshTrending() async {
-        let token = SecureStore.read(TMDBMetadata.credential)
+        let token = TMDBMetadata.token
         let results = await TMDBMetadata.fetch(token: token)
-        guard !Task.isCancelled, SecureStore.read(TMDBMetadata.credential) == token else { return }
+        guard !Task.isCancelled, TMDBMetadata.token == token else { return }
         trendingMetadata = results
     }
     func loadIfNeeded() async { if !didLoad { await load() } }
@@ -59,6 +59,9 @@ final class AddonStore: ObservableObject {
         defer { isLoading = false; loadingManifests = false; didLoad = true }
         do {
             var records = try context.fetch(FetchDescriptor<AddonRecord>(sortBy: [SortDescriptor(\.addedAt)]))
+            let legacy = records.filter { $0.transportURL.lowercased().contains("cinemeta") }
+            for record in legacy { context.delete(record) }
+            records.removeAll { $0.transportURL.lowercased().contains("cinemeta") }
             for url in AddonRegistry.defaultURLs where !records.contains(where: { $0.transportURL == url.absoluteString }) {
                 let record = AddonRecord(transportURL: url.absoluteString, manifestData: Data())
                 context.insert(record); records.append(record)
@@ -159,15 +162,7 @@ final class AddonStore: ObservableObject {
     }
     func loadRails() async {
         railGeneration += 1
-        let groups = addons.filter(\.enabled).map { addon in
-            addon.manifest.catalogs.filter { !$0.requiresInput && !$0.requiresSearch }.map {
-                CatalogRail(title: $0.displayName, addonURL: addon.transportURL, catalog: $0)
-            }
-        }
-        let depth = groups.map(\.count).max() ?? 0
-        let descriptors = (0..<depth).flatMap { index in
-            groups.compactMap { index < $0.count ? $0[index] : nil }
-        }
+        let descriptors = [CatalogRail(title: "Em alta", addonURL: URL(string: "https://api.themoviedb.org")!, catalog: AddonCatalog(type: "movie", id: "trending", name: "Em alta", extraSupported: ["skip"]))]
         var seen = Set<String>()
         catalogQueue = descriptors.filter { seen.insert($0.id).inserted }.map { CatalogPage(rail: $0, skip: 0) }
         paginationQueue = []
@@ -191,6 +186,9 @@ final class AddonStore: ObservableObject {
                 group.addTask {
                     let result = await Deadline.race(seconds: 7) {
                         let rail = page.rail
+                        if rail.addonURL.host == "api.themoviedb.org" {
+                            return await TMDBMetadata.catalog(page: page.skip / 20 + 1)
+                        }
                         return try? await AddonClient(transportURL: rail.addonURL).catalogPage(
                             type: rail.catalog.type, id: rail.catalog.id,
                             extra: page.skip == 0 ? [:] : ["skip": String(page.skip)]
@@ -222,7 +220,8 @@ final class AddonStore: ObservableObject {
             if let previous { updated[previous] = rail }
             else if !combined.isEmpty { updated.append(rail) }
             if page.rail.catalog.supportsSkip, combined.count > existing.count {
-                paginationQueue.append(CatalogPage(rail: page.rail, skip: page.skip + items.count))
+                let nextOffset = page.rail.addonURL.host == "api.themoviedb.org" ? page.skip + 20 : page.skip + items.count
+                paginationQueue.append(CatalogPage(rail: page.rail, skip: nextOffset))
             }
         }
         rails = updated
@@ -273,7 +272,8 @@ final class AddonStore: ObservableObject {
         }
     }
     func detail(_ item: MetaPreview) async -> MetaPreview {
-        await withTaskGroup(of: MetaPreview?.self) { group in
+        if item.id.hasPrefix("tmdb:"), let detail = await TMDBMetadata.detail(item) { return detail }
+        return await withTaskGroup(of: MetaPreview?.self) { group in
             for addon in addons(withResource: "meta") {
                 guard let id = resourceID("meta", type: item.type, candidates: [item.id] + [item.imdbID].compactMap { $0 }, for: addon) else { continue }
                 group.addTask {
@@ -332,10 +332,15 @@ final class AddonStore: ObservableObject {
         _ item: MetaPreview, videoID: String, reload: Bool,
         onUpdate: (@MainActor ([StreamSource]) -> Void)?
     ) async -> [StreamSource] {
-        let canonical = videoID.hasPrefix("cotonet:tt") ? String(videoID.dropFirst("cotonet:".count)) : videoID
+        var canonical = videoID.hasPrefix("cotonet:tt") ? String(videoID.dropFirst("cotonet:".count)) : videoID
+        if item.id.hasPrefix("tmdb:"), let imdb = await TMDBMetadata.externalIMDb(item) {
+            let parts = videoID.split(separator: ":")
+            if item.isSeries, parts.count >= 5 { canonical = "\(imdb):\(parts[parts.count - 2]):\(parts[parts.count - 1])" }
+            else { canonical = imdb }
+        }
         let log = playbackLog
         let providers: [(LoadedAddon, String)] = addons(withResource: "stream").compactMap { addon in
-            guard let id = resourceID("stream", type: item.type, candidates: [videoID, canonical], for: addon) else {
+            guard let id = resourceID("stream", type: item.type, candidates: [canonical, videoID], for: addon) else {
                 log.info("\(addon.transportURL.host ?? "", privacy: .public) stream skipped: unsupported type or ID")
                 return nil
             }
@@ -410,24 +415,13 @@ final class AddonStore: ObservableObject {
         return result
     }
     func search(_ query: String, type: String = "all") async -> [MetaPreview] {
-        let token = SecureStore.read(TMDBMetadata.credential)
-        async let tmdb = TMDBMetadata.fetch(token: token, query: query)
-        let local = rails.flatMap(\.items).filter { type == "all" || $0.type == type }
-        let remote = await searchCatalogs(query, type: type)
-        let metadata = await tmdb
-        let translatedQueries = metadata.filter { CatalogRanking.titleMatch($0, query: query) == 3 }
-            .compactMap(\.originalTitle).filter { CatalogRanking.normalized($0) != CatalogRanking.normalized(query) }
-        var translated: [MetaPreview] = []
-        if let original = translatedQueries.first, !Task.isCancelled {
-            translated = await searchCatalogs(original, type: type)
-        }
-        let items = CatalogRanking.unique(remote + translated + local).map { TMDBMetadata.enrich($0, from: metadata) }
-        return items.compactMap { item -> (MetaPreview, Int)? in
-            let score = CatalogRanking.titleMatch(item, query: query)
-            return score > 0 ? (item, score) : nil
-        }.sorted {
-            $0.1 == $1.1 ? CatalogRanking.earlier($0.0, $1.0) : $0.1 > $1.1
-        }.map { $0.0 }
+        let metadata = await TMDBMetadata.fetch(token: TMDBMetadata.token, query: query)
+        return CatalogRanking.unique(metadata + rails.flatMap(\.items))
+            .filter { (type == "all" || $0.type == type) && CatalogRanking.titleMatch($0, query: query) > 0 }
+            .sorted {
+                let left = CatalogRanking.titleMatch($0, query: query), right = CatalogRanking.titleMatch($1, query: query)
+                return left == right ? CatalogRanking.earlier($0, $1) : left > right
+            }
     }
 
     private func searchCatalogs(_ query: String, type: String) async -> [MetaPreview] {
@@ -469,7 +463,7 @@ extension AddonStore {
     func seedPreviewCatalog() {
         #if DEBUG
         rails = Universe.all.prefix(6).map { universe in
-            CatalogRail(title: universe.name, addonURL: URL(string: AddonRegistry.cinemeta)!, catalog: AddonCatalog(type: "movie", id: universe.id, name: universe.name), items: universe.items)
+            CatalogRail(title: universe.name, addonURL: URL(string: "https://api.themoviedb.org")!, catalog: AddonCatalog(type: "movie", id: universe.id, name: universe.name), items: universe.items)
         }
         #endif
     }

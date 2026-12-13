@@ -420,6 +420,11 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         guard !Task.isCancelled, generation == requestGeneration else { return }
         let type = request.episode == nil ? request.media.type : "series"
         var ids = [request.videoID]
+        if request.media.id.hasPrefix("tmdb:"), let imdb = await TMDBMetadata.externalIMDb(request.media) {
+            if let episode = request.episode, let season = episode.season, let number = episode.episode {
+                ids.insert("\(imdb):\(season):\(number)", at: 0)
+            } else { ids.insert(imdb, at: 0) }
+        }
         if let imdbID = request.media.imdbID {
             if let episode = request.episode, let season = episode.season, let number = episode.episode {
                 ids.insert("\(imdbID):\(season):\(number)", at: 0)

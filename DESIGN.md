@@ -4,7 +4,7 @@ Esta referência aplica-se à app iOS e orienta futuras atualizações. Preserva
 
 ## Linguagem visual
 
-- Referência principal: Netflix. Usa fundos pretos e superfícies escuras, hierarquia forte, arte dos títulos e tipografia legível. A identidade do Arc deve continuar própria.
+- Referência visual principal: Apple TV. Usa fundos pretos e superfícies escuras, hierarquia forte, arte dos títulos e tipografia legível. A identidade do Arc deve continuar própria.
 - Branco para ações principais; vermelho com moderação para estados e destaque. Não introduzir azul como destaque sem pedido.
 - Posters de proporção consistente e com cantos discretos. Não esticar nem cortar agressivamente imagens verticais.
 - Botões compactos e facilmente tocáveis, com ícones reconhecíveis e estados claros. Evitar blocos decorativos e efeitos pesados.
