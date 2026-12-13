@@ -69,6 +69,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     private var selectTask: Task<Void, Never>?
     private var selectSourceTask: Task<Void, Never>?
     private var initialOffset = 0.0
+    private var vlcResumeIssued = false
     private var failed = Set<String>()
     private var attempts = 0
     private var resolvingSources = false
@@ -465,6 +466,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         playing = false
         receivedPlaybackTime = false
         playbackStarted = false
+        vlcResumeIssued = false
         error = nil
         stopPlayback(keepSourceList: true)
         sourceSubtitles = source.subtitles ?? []
@@ -576,10 +578,14 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
                         let seekID = UUID()
                         self.pendingNativeSeek = seekID
                         let target = CMTime(seconds: self.initialOffset, preferredTimescale: 600)
-                        _ = await self.player.seek(to: target, toleranceBefore: CMTime(seconds: 0.25, preferredTimescale: 600), toleranceAfter: .zero)
+                        let restored = await self.player.seek(to: target, toleranceBefore: CMTime(seconds: 0.25, preferredTimescale: 600), toleranceAfter: .zero)
                         guard self.pendingNativeSeek == seekID, item === self.player.currentItem,
                               self.selectedSource.map(self.failed.contains) != true else { return }
                         self.pendingNativeSeek = nil
+                        if !restored {
+                            self.initialOffset = 0
+                            self.playbackLog.info("AVPlayer could not restore the saved position")
+                        }
                     } else if self.pendingNativeSeek != nil {
                         return
                     }
@@ -802,7 +808,18 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
 
     private func update(position current: Double, duration known: Double) {
         guard current.isFinite else { return }
-        if initialOffset > 0, current + 1 < initialOffset { return }
+        if initialOffset > 0, current + 1 < initialOffset {
+            resumeVLCIfSeekable()
+            if !vlcResumeIssued, current >= 3 {
+                initialOffset = 0
+                playbackLog.info("VLC source does not expose seeking at playback start")
+            } else if vlcResumeIssued, current >= 5, Date().timeIntervalSince(startedAt) > 8 {
+                initialOffset = 0
+                playbackLog.info("VLC did not reach the saved position")
+            } else {
+                return
+            }
+        }
         markPlaybackProgress(at: current)
         position = current
         subtitleText = cues.last { $0.start <= current && $0.end >= current }?.text ?? ""
@@ -874,9 +891,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
                 loading = !playbackStarted
             case .playing:
                 if !playbackStarted {
-                    if initialOffset > 0 {
-                        vlc.time = VLCTime(int: Int32(min(initialOffset * 1000, Double(Int32.max))))
-                    }
+                    resumeVLCIfSeekable()
                     if audioOptions.isEmpty, let preferences {
                         loadVLCTracks(
                             preferredAudio: preferences.audioLanguage,
@@ -901,6 +916,12 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
                 break
             }
         }
+    }
+
+    private func resumeVLCIfSeekable() {
+        guard initialOffset > 0, !vlcResumeIssued, vlc.isSeekable else { return }
+        vlcResumeIssued = true
+        vlc.time = VLCTime(int: Int32(min(initialOffset * 1000, Double(Int32.max))))
     }
 
     nonisolated func mediaPlayerTimeChanged(_ aNotification: Notification) {
