@@ -24,6 +24,7 @@ final class AddonStore: ObservableObject {
     @Published var isLoading = false
     @Published var lastError: String?
     @Published var unavailableURLs: [String] = []
+    @Published private(set) var trendingMetadata: [MetaPreview] = []
     private var context: ModelContext?
     private var didLoad = false
     private var retryTask: Task<Void, Never>?
@@ -35,6 +36,12 @@ final class AddonStore: ObservableObject {
     private var streamPartials: [String: [StreamSource]] = [:]
     private let playbackLog = Logger(subsystem: "dev.refract.arc", category: "Sources")
     func configure(_ context: ModelContext) { self.context = context }
+    func refreshTrending() async {
+        let token = SecureStore.read(TMDBMetadata.credential)
+        let results = await TMDBMetadata.fetch(token: token)
+        guard !Task.isCancelled, SecureStore.read(TMDBMetadata.credential) == token else { return }
+        trendingMetadata = results
+    }
     func loadIfNeeded() async { if !didLoad { await load() } }
     func load() async {
         guard !isLoading, let context else { return }
@@ -313,17 +320,41 @@ final class AddonStore: ObservableObject {
         return result
     }
     func search(_ query: String, type: String = "all") async -> [MetaPreview] {
+        let token = SecureStore.read(TMDBMetadata.credential)
+        async let tmdb = TMDBMetadata.fetch(token: token, query: query)
+        let local = rails.flatMap(\.items).filter { type == "all" || $0.type == type }
+        let remote = await searchCatalogs(query, type: type)
+        let metadata = await tmdb
+        let translatedQueries = metadata.filter { CatalogRanking.titleMatch($0, query: query) == 3 }
+            .compactMap(\.originalTitle).filter { CatalogRanking.normalized($0) != CatalogRanking.normalized(query) }
+        var translated: [MetaPreview] = []
+        if let original = translatedQueries.first, !Task.isCancelled {
+            translated = await searchCatalogs(original, type: type)
+        }
+        let items = CatalogRanking.unique(remote + translated + local).map { TMDBMetadata.enrich($0, from: metadata) }
+        return items.compactMap { item -> (MetaPreview, Int)? in
+            let score = CatalogRanking.titleMatch(item, query: query)
+            return score > 0 ? (item, score) : nil
+        }.sorted {
+            $0.1 == $1.1 ? CatalogRanking.earlier($0.0, $1.0) : $0.1 > $1.1
+        }.map { $0.0 }
+    }
+
+    private func searchCatalogs(_ query: String, type: String) async -> [MetaPreview] {
         let providers = addons.filter(\.enabled)
         return await withTaskGroup(of: [MetaPreview].self) { group in
             for addon in providers {
                 for catalog in addon.manifest.catalogs where catalog.supportsSearch && (type == "all" || type == catalog.type) {
-                    group.addTask { (try? await addon.client.catalog(type: catalog.type, id: catalog.id, extra: ["search": query])) ?? [] }
+                    group.addTask {
+                        await Deadline.race(seconds: 4) {
+                            try? await addon.client.catalog(type: catalog.type, id: catalog.id, extra: ["search": query])
+                        } ?? []
+                    }
                 }
             }
             var result: [MetaPreview] = []
             for await items in group { result += items }
-            var keys = Set<String>()
-            return result.filter { keys.insert($0.key).inserted }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            return result
         }
     }
 }

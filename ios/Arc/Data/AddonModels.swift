@@ -118,6 +118,11 @@ struct MetaPreview: Codable, Identifiable, Hashable {
     var director: [String]?
     var videos: [Episode]?
     var trailers: [Trailer]?
+    var originalTitle: String?
+    var alternateTitles: [String]?
+    var originalLanguage: String?
+    var released: String?
+    var popularity: Double?
     var key: String { "\(type):\(id)" }
     var imdbID: String? {
         let candidate = id.hasPrefix("cotonet:") ? String(id.dropFirst("cotonet:".count)) : id
@@ -134,7 +139,14 @@ struct MetaPreview: Codable, Identifiable, Hashable {
     init(id: String, type: String, name: String, poster: String? = nil, background: String? = nil, year: String? = nil, rating: String? = nil) {
         self.id = id; self.type = type; self.name = name; self.poster = poster; self.background = background; self.year = year; self.imdbRating = rating
     }
-    enum CodingKeys: String, CodingKey { case id, type, name, poster, background, logo, year, releaseInfo, imdbRating, description, runtime, genres, cast, director, videos, trailers }
+    enum CodingKeys: String, CodingKey {
+        case id, type, name, poster, background, logo, year, releaseInfo, imdbRating, description, runtime, genres, cast, director, videos, trailers
+        case originalTitle, alternateTitles, originalLanguage, released, popularity
+    }
+    enum MetadataAliases: String, CodingKey {
+        case originalTitle = "original_title", originalName = "original_name", originalLanguage = "original_language"
+        case releaseDate = "release_date", firstAirDate = "first_air_date", aliases, language
+    }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         func string(_ key: CodingKeys) -> String? {
@@ -149,6 +161,19 @@ struct MetaPreview: Codable, Identifiable, Hashable {
         genres = try? c.decode([String].self, forKey: .genres); cast = try? c.decode([String].self, forKey: .cast)
         director = try? c.decode([String].self, forKey: .director); videos = try? c.decode([Episode].self, forKey: .videos)
         trailers = try? c.decode([Trailer].self, forKey: .trailers)
+        let aliases = try decoder.container(keyedBy: MetadataAliases.self)
+        originalTitle = string(.originalTitle)
+            ?? (try? aliases.decode(String.self, forKey: .originalTitle))
+            ?? (try? aliases.decode(String.self, forKey: .originalName))
+        originalLanguage = string(.originalLanguage)
+            ?? (try? aliases.decode(String.self, forKey: .originalLanguage))
+            ?? (try? aliases.decode(String.self, forKey: .language))
+        released = string(.released)
+            ?? (try? aliases.decode(String.self, forKey: .releaseDate))
+            ?? (try? aliases.decode(String.self, forKey: .firstAirDate))
+        alternateTitles = (try? c.decode([String].self, forKey: .alternateTitles))
+            ?? (try? aliases.decode([String].self, forKey: .aliases))
+        popularity = string(.popularity).flatMap { Double($0) }.flatMap { $0.isFinite ? $0 : nil }
     }
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
@@ -158,6 +183,11 @@ struct MetaPreview: Codable, Identifiable, Hashable {
         try c.encodeIfPresent(description, forKey: .description); try c.encodeIfPresent(runtime, forKey: .runtime)
         try c.encodeIfPresent(genres, forKey: .genres); try c.encodeIfPresent(cast, forKey: .cast); try c.encodeIfPresent(director, forKey: .director)
         try c.encodeIfPresent(videos, forKey: .videos); try c.encodeIfPresent(trailers, forKey: .trailers)
+        try c.encodeIfPresent(originalTitle, forKey: .originalTitle)
+        try c.encodeIfPresent(alternateTitles, forKey: .alternateTitles)
+        try c.encodeIfPresent(originalLanguage, forKey: .originalLanguage)
+        try c.encodeIfPresent(released, forKey: .released)
+        try c.encodeIfPresent(popularity, forKey: .popularity)
     }
 }
 struct CatalogResponse: Decodable { var metas: [MetaPreview] }

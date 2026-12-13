@@ -14,12 +14,23 @@ struct SettingsScreen: View {
     @State private var error: String?
     @State private var clearCache = false
     @State private var apiKey = ""
+    @State private var tmdbToken = ""
     @State private var frostURL = ""
     @State private var frostStatus: String?
     var body: some View {
         Form {
             Section("Geral") {
                 Picker("Idioma da app", selection: $app.preferences.interfaceLanguage) { Text("Português").tag("pt"); Text("English").tag("en") }
+            }
+            Section("Dados do catálogo") {
+                SecureField("Token de leitura TMDB", text: $tmdbToken).textInputAutocapitalization(.never).autocorrectionDisabled()
+                Button("Guardar token") {
+                    do {
+                        try SecureStore.write(tmdbToken.trimmingCharacters(in: .whitespacesAndNewlines), key: TMDBMetadata.credential)
+                        Task { await addons.refreshTrending() }
+                    } catch { self.error = error.localizedDescription }
+                }
+                Link("Dados de The Movie Database", destination: URL(string: "https://www.themoviedb.org/")!)
             }
             Section("Reprodução") {
                 Picker("Qualidade", selection: $app.preferences.defaultQuality) { ForEach(["Auto", "4K", "1080p", "720p"], id: \.self) { Text($0) } }
@@ -97,7 +108,11 @@ struct SettingsScreen: View {
                 NavigationLink("Catálogo de componentes") { KitCatalogScreen() }
             }
         }.navigationTitle("Definições").navigationBarTitleDisplayMode(.inline)
-        .onAppear { apiKey = SecureStore.read("debrid"); frostURL = SecureStore.read("froststream.manifest") }
+        .onAppear {
+            apiKey = SecureStore.read("debrid")
+            frostURL = SecureStore.read("froststream.manifest")
+            tmdbToken = SecureStore.read(TMDBMetadata.credential)
+        }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
             do {
                 let url = try result.get(); let access = url.startAccessingSecurityScopedResource(); defer { if access { url.stopAccessingSecurityScopedResource() } }

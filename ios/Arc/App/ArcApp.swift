@@ -21,7 +21,11 @@ struct ArcApp: App {
                         app.configure(container.mainContext); addons.configure(container.mainContext)
                         if ProcessInfo.processInfo.arguments.contains("--ui-testing") {
                             addons.seedPreviewCatalog()
-                        } else { await addons.loadIfNeeded() }
+                        } else {
+                            async let trending: Void = addons.refreshTrending()
+                            await addons.loadIfNeeded()
+                            await trending
+                        }
                     }
             case .failure:
                 ContentUnavailableView("Não foi possível abrir os dados", systemImage: "externaldrive.badge.exclamationmark", description: Text("Fecha e volta a abrir a app. Os teus dados não foram apagados."))
