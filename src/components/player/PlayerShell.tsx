@@ -41,7 +41,6 @@ import { NextEpisodeCard } from './screens/NextEpisodeCard';
 import { EndScreen } from './screens/EndScreen';
 import type { BrowserAudioTrack, SourceKind, SurfaceCapabilities, VideoWithOptionalAudioTracks, VideoWithOptionalNativeFullscreen } from './types';
 import { t } from '../../services/i18n';
-import { DEFAULT_ADDONS } from '../../services/storage';
 import { useCinemaRoom } from '../CinemaRoomProvider';
 import { getSharedPositionMs } from '../../services/cinemaRoom';
 
@@ -50,17 +49,6 @@ const isPortugueseAudioTrack = (track: { label: string; language: string }) => {
   const label = track.label.toLowerCase();
   return /^(pt|por|pob)(-|$)/.test(language) || /portugu[eê]s|portuguese|brazilian portuguese/.test(label);
 };
-
-const sourceProviderPriority = (name: string) => {
-  const provider = name.toLowerCase();
-  if (provider.includes('froststream')) return 3;
-  if (provider.includes('fenixflix') || provider.includes('fenix')) return 2;
-  if (provider.includes('torrentio')) return 1;
-  return 0;
-};
-
-const prioritizePlaybackSources = (streams: StreamSource[]) =>
-  [...streams].sort((a, b) => sourceProviderPriority(b.addonName) - sourceProviderPriority(a.addonName));
 
 export interface VideoPlayerProps {
   item: MediaItem;
@@ -169,6 +157,7 @@ export const PlayerShell: React.FC<VideoPlayerProps> = ({
     buffering,
   } = usePlayerState();
   const [retryNonce, setRetryNonce] = useState(0);
+  const lastRetry = useRef(0);
   const error = playbackState.error;
   const [playerToast, setPlayerToast] = useState<string | null>(null);
 
@@ -305,6 +294,9 @@ export const PlayerShell: React.FC<VideoPlayerProps> = ({
     hasPublishedPlayableSourceRef.current = false;
     failedStreamIdsRef.current.clear();
 
+    const reloadSources = retryNonce !== lastRetry.current;
+    lastRetry.current = retryNonce;
+
     const loadAll = async () => {
       let hydrated = item;
       const needsMeta =
@@ -341,17 +333,7 @@ export const PlayerShell: React.FC<VideoPlayerProps> = ({
       if (targetEpisode !== activeEpisodeNum) setActiveEpisodeNum(targetEpisode);
       if (targetSeason) setEpisodeSeasonTab(targetSeason);
 
-      const portugueseOnly = settings.interfaceLanguage === 'pt' || audioSourceMode === 'dubbed';
-      const fenixFlix = addons.find((addon) => addon.id === 'com.fenixflix')
-        || DEFAULT_ADDONS.find((addon) => addon.id === 'com.fenixflix');
-      const frostStream = addons.find((addon) => addon.id === 'com.froststream')
-        || DEFAULT_ADDONS.find((addon) => addon.id === 'com.froststream');
-      const torrentio = addons.filter((addon) => addon.enabled && addon.id.toLowerCase().includes('torrentio'));
-      const streamAddons = portugueseOnly
-        ? [frostStream, fenixFlix, ...torrentio]
-            .filter((addon): addon is NonNullable<typeof addon> => Boolean(addon))
-            .map((addon) => ({ ...addon, enabled: true }))
-        : addons;
+      const sourceSettings = audioSourceMode === 'dubbed' ? { ...settings, audioLanguage: 'pt' } : settings;
       const subtitlesPromise = fetchSubtitles(
         hydrated.imdbId || hydrated.id,
         hydrated.type,
@@ -361,7 +343,7 @@ export const PlayerShell: React.FC<VideoPlayerProps> = ({
       ).catch(() => [] as SubtitleTrack[]);
       const publishPartialStreams = (partialStreams: StreamSource[]) => {
         if (!isMounted || partialStreams.length === 0) return;
-        const partialList = prioritizePlaybackSources(partialStreams);
+        const partialList = partialStreams;
         setStreams(partialList);
         if (rotationPendingRef.current) {
           const nextIndex = partialList.findIndex((stream) => !failedStreamIdsRef.current.has(stream.id));
@@ -378,39 +360,24 @@ export const PlayerShell: React.FC<VideoPlayerProps> = ({
           dispatchPlayback({ type: 'RESOLVE_COMPLETED', hasSource: true });
         }
       };
-      let resolvedStreams = await resolveStreams(
+      const resolvedStreams = await resolveStreams(
         hydrated,
-        streamAddons,
-        settings,
+        addons,
+        sourceSettings,
         targetSeason,
         targetEpisode,
-        publishPartialStreams
+        publishPartialStreams,
+        reloadSources
       ).catch(() => [] as StreamSource[]);
 
-      // If the Portuguese providers are temporarily unavailable for this title,
-      // keep playback useful by searching the user's other enabled providers too.
-      if (portugueseOnly && resolvedStreams.length === 0) {
-        const fallbackAddons = addons.filter((addon) => addon.enabled);
-        if (fallbackAddons.length > 0) {
-          setPlayerToast('Sem fonte em português; a procurar outras fontes…');
-          resolvedStreams = await resolveStreams(
-            hydrated,
-            fallbackAddons,
-            settings,
-            targetSeason,
-            targetEpisode,
-            publishPartialStreams
-          ).catch(() => [] as StreamSource[]);
-        }
-      }
       allSourcesResolvedRef.current = true;
 
-      const detailed = await metaPromise;
-      if (detailed) hydrated = detailed;
+      void metaPromise.then((detailed) => {
+        if (isMounted && detailed) setResolvedItem(detailed);
+      });
 
       if (!isMounted) return;
-      setResolvedItem(hydrated);
-      const streamList = prioritizePlaybackSources(resolvedStreams);
+      const streamList = resolvedStreams;
       const streamSubtitleList = streamList.flatMap((stream) => stream.subtitles || []);
       setSubtitles(streamSubtitleList);
       setStreams(streamList);

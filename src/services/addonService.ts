@@ -188,6 +188,12 @@ const CACHE_TTL_MS = 10 * 60 * 1000;
 const memoryCatalogCache = new Map<string, { items: MediaItem[]; ts: number }>();
 const memoryMetaCache = new Map<string, { item: MediaItem; ts: number }>();
 const memoryStreamsCache = new Map<string, { streams: StreamSource[]; ts: number }>();
+const activeStreamRequests = new Map<string, {
+  partial: StreamSource[];
+  listeners: Set<(streams: StreamSource[]) => void>;
+  promise: Promise<StreamSource[]>;
+}>();
+
 const memorySubtitlesCache = new Map<string, { tracks: SubtitleTrack[]; ts: number }>();
 let memoryHomeCache: {
   key: string;
@@ -1116,7 +1122,8 @@ export async function resolveStreams(
   settings?: AppSettings,
   season?: number,
   episode?: number,
-  onProgress?: (streams: StreamSource[]) => void
+  onProgress?: (streams: StreamSource[]) => void,
+  reload = false
 ): Promise<StreamSource[]> {
   const queryType = item.type === 'anime' ? 'series' : item.type;
   const imdbId = item.imdbId || (item.id.startsWith('tt') ? item.id : undefined);
@@ -1129,25 +1136,71 @@ export async function resolveStreams(
     .map((addon) => `${addon.id}:${addon.transportUrl}`)
     .sort()
     .join('|');
-  const streamCacheKey = `${queryType}:${videoId}:${addonSignature}:${settings?.streamingServerUrl || ''}:${settings?.debridProvider || 'none'}:${settings?.defaultQuality || '1080p'}`;
+  const streamCacheKey = `${queryType}:${videoId}:${addonSignature}:${settings?.streamingServerUrl || ''}:${settings?.debridProvider || 'none'}:${settings?.defaultQuality || '1080p'}:${settings?.audioLanguage || 'all'}`;
 
+  if (reload) memoryStreamsCache.delete(streamCacheKey);
   const mem = memoryStreamsCache.get(streamCacheKey);
-  if (mem && Date.now() - mem.ts < CACHE_TTL_MS) {
+  if (!reload && mem && Date.now() - mem.ts < 120_000) {
     onProgress?.(mem.streams);
     return mem.streams;
   }
 
+  const key = reload ? `${streamCacheKey}|retry` : streamCacheKey;
+  const existing = activeStreamRequests.get(key);
+  if (existing) {
+    if (onProgress) {
+      existing.listeners.add(onProgress);
+      if (existing.partial.length) onProgress(existing.partial);
+    }
+    return existing.promise.finally(() => { if (onProgress) existing.listeners.delete(onProgress); });
+  }
+  const entry = {
+    partial: [] as StreamSource[],
+    listeners: new Set(onProgress ? [onProgress] : []),
+    promise: Promise.resolve([] as StreamSource[]),
+  };
+  const publish = (partial: StreamSource[]) => {
+    entry.partial = partial;
+    for (const listener of entry.listeners) listener(partial);
+  };
+  entry.promise = collectStreams(enabledAddons, settings, queryType, videoId, publish, reload)
+    .then((streams) => {
+      if (streams.length && (reload || !activeStreamRequests.has(streamCacheKey + '|retry'))) {
+        if (memoryStreamsCache.size >= 100) {
+          const oldest = memoryStreamsCache.keys().next().value;
+          if (oldest !== undefined) memoryStreamsCache.delete(oldest);
+        }
+        memoryStreamsCache.set(streamCacheKey, { streams, ts: Date.now() });
+      }
+      return streams;
+    })
+    .finally(() => { activeStreamRequests.delete(key); entry.listeners.clear(); });
+  activeStreamRequests.set(key, entry);
+  return entry.promise;
+}
+
+async function collectStreams(
+  enabledAddons: AddonManifest[],
+  settings: AppSettings | undefined,
+  queryType: string,
+  videoId: string,
+  publish: (streams: StreamSource[]) => void,
+  reload: boolean,
+): Promise<StreamSource[]> {
   const directStreams: StreamSource[] = [];
   const serverBase =
     settings?.streamingServerUrl.trim().replace(/\/+$/, '') ||
     'http://127.0.0.1:11470';
 
-  const streamAddons = enabledAddons.filter((addon) => {
-    if (!addon.enabled) return false;
-    return addon.resources.some((r) =>
-      typeof r === 'string' ? r === 'stream' : r.name === 'stream'
-    );
-  });
+  const streamAddons = enabledAddons.filter((addon) => addon.enabled && addon.resources.some((resource) => {
+    if (typeof resource === 'string') {
+      return resource === 'stream' && (!addon.types.length || addon.types.includes(queryType));
+    }
+    const types = resource.types ?? addon.types;
+    return resource.name === 'stream' &&
+      (!types.length || types.includes(queryType)) &&
+      (!resource.idPrefixes || resource.idPrefixes.some((prefix) => videoId.startsWith(prefix)));
+  }));
 
   const rankStreams = (streams: StreamSource[]) => {
     const preferred = settings?.defaultQuality || '1080p';
@@ -1158,11 +1211,26 @@ export async function resolveStreams(
       if (quality === '480p') return 1;
       return 0;
     };
-    const ranked = [
-      ...streams.filter((stream) => !stream.infoHash),
-      ...streams.filter((stream) => stream.infoHash).slice(0, 15),
-    ];
+    const seen = new Set<string>();
+    const audio = settings?.audioLanguage;
+    const matchesAudio = (stream: StreamSource) => {
+      const text = `${stream.name} ${stream.title}`;
+      if (audio === 'pt') return /portugu|dublado|\bPT(?:-BR|-PT)?\b/i.test(text);
+      if (audio === 'en') return /english|\bENG\b/i.test(text);
+      if (audio === 'es') return /spanish|español|castellano/i.test(text);
+      return false;
+    };
+    const ranked = streams.filter((stream) => {
+      const key = stream.infoHash ? `${stream.infoHash}:${stream.fileIdx ?? -1}` : stream.url;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
     ranked.sort((a, b) => {
+      const direct = Number(Boolean(a.infoHash)) - Number(Boolean(b.infoHash));
+      if (direct) return direct;
+      const language = Number(matchesAudio(b)) - Number(matchesAudio(a));
+      if (language) return language;
       if (preferred === 'Auto') {
         const seedDiff = (b.seeders || 0) - (a.seeders || 0);
         if (seedDiff !== 0) return seedDiff;
@@ -1173,7 +1241,7 @@ export async function resolveStreams(
       if (aPref !== bPref) return bPref - aPref;
       return (b.seeders || 0) - (a.seeders || 0);
     });
-    return ranked;
+    return [...ranked.filter((stream) => !stream.infoHash), ...ranked.filter((stream) => stream.infoHash).slice(0, 15)];
   };
 
   await Promise.all(
@@ -1183,7 +1251,7 @@ export async function resolveStreams(
       try {
         const base = getBaseUrl(addon.transportUrl);
         const url = `${base}/stream/${encodeURIComponent(queryType)}/${encodeURIComponent(videoId)}.json`;
-        const res = await fetch(url, { signal: controller.signal });
+        const res = await fetch(url, { signal: controller.signal, cache: reload ? 'reload' : 'default' });
 
         if (!res.ok) return;
         const data = await res.json();
@@ -1254,16 +1322,13 @@ export async function resolveStreams(
         clearTimeout(timeout);
         // Publish each provider's results immediately. Slow addons continue in
         // the background while the player can already start the first source.
-        if (directStreams.length > 0) onProgress?.(rankStreams([...directStreams]));
+        if (directStreams.length > 0) publish(rankStreams(directStreams));
       }
     })
   );
 
   // Rank all direct and torrent-backed sources for automatic playback.
-  const combined = rankStreams(directStreams);
-
-  memoryStreamsCache.set(streamCacheKey, { streams: combined, ts: Date.now() });
-  return combined;
+  return rankStreams(directStreams);
 }
 
 export async function fetchSubtitles(

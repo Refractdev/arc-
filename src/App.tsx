@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   MediaItem,
   LibraryEntry,
@@ -33,6 +33,7 @@ import {
 } from './services/storage';
 import {
   fetchHomeSections,
+  resolveStreams,
   fetchPersonalizedRecommendations,
 } from './services/addonService';
 import { Navigation, NavTab } from './components/Navigation';
@@ -43,10 +44,12 @@ import { LibraryScreen } from './components/LibraryScreen';
 import { SettingsScreen } from './components/SettingsScreen';
 import { DetailsModal } from './components/DetailsModal';
 import { UniverseModal } from './components/UniverseModal';
-import { VideoPlayer } from './components/VideoPlayer';
 import { OfflineIndicator } from './components/PWAInstallBanner';
 import { CinemaRoomScreen } from './components/CinemaRoomScreen';
 import { useCinemaRoom } from './components/CinemaRoomProvider';
+
+const loadVideoPlayer = () => import('./components/VideoPlayer');
+const VideoPlayer = lazy(() => loadVideoPlayer().then(({ VideoPlayer }) => ({ default: VideoPlayer })));
 
 export default function App() {
   const cinema = useCinemaRoom();
@@ -178,12 +181,6 @@ export default function App() {
 
     const init = async () => {
       try {
-        // Kick off default home fetch at t=0ms in parallel with local IndexedDB reads
-        const defaultHomePromise = fetchHomeSections(
-          DEFAULT_ADDONS,
-          applyHomeSnapshot
-        );
-
         const [libData, histData, searchData, addonData, settingsData] =
           await Promise.all([
             getLibrary(),
@@ -199,18 +196,7 @@ export default function App() {
         setAddons(addonData);
         setSettings(settingsData);
 
-        const defaultKey = DEFAULT_ADDONS.filter((a) => a.enabled)
-          .map((a) => `${a.id}:${a.transportUrl}`)
-          .join('|');
-        const userKey = addonData
-          .filter((a) => a.enabled)
-          .map((a) => `${a.id}:${a.transportUrl}`)
-          .join('|');
-
-        const homeData =
-          userKey === defaultKey
-            ? await defaultHomePromise
-            : await fetchHomeSections(addonData, applyHomeSnapshot);
+        const homeData = await fetchHomeSections(addonData, applyHomeSnapshot);
 
         if (!isMounted) return;
         setFeatured(homeData.featured);
@@ -351,6 +337,11 @@ export default function App() {
   };
 
   const handleInstallAddon = async (manifest: AddonManifest) => {
+    if (manifest.transportUrl.toLowerCase().includes('froststream.cc/')) {
+      for (const addon of addons.filter((row) => row.id === 'com.froststream' && row.id !== manifest.id)) {
+        await removeAddon(addon.id);
+      }
+    }
     await saveAddon(manifest);
     const updated = await getAddons();
     setAddons(updated);
@@ -400,6 +391,17 @@ export default function App() {
     switchTab('explore');
   };
 
+  useEffect(() => {
+    if (!selectedItem) return;
+    const timer = window.setTimeout(() => {
+      void loadVideoPlayer().catch(() => {});
+      if (selectedItem.type === 'movie') {
+        void resolveStreams(selectedItem, addons, settings).catch(() => {});
+      }
+    }, 200);
+    return () => window.clearTimeout(timer);
+  }, [selectedItem, addons, settings]);
+
   const startPlayback = (
     item: MediaItem,
     season?: number,
@@ -416,6 +418,9 @@ export default function App() {
         (hist.season === resolvedSeason && hist.episode === resolvedEpisode))
         ? hist.currentTime
         : 0);
+    if (item.type === 'movie' || (resolvedSeason !== undefined && resolvedEpisode !== undefined)) {
+      void resolveStreams(item, addons, settings, resolvedSeason, resolvedEpisode).catch(() => {});
+    }
     setPlayingItem({
       item,
       season: resolvedSeason,
@@ -580,6 +585,9 @@ export default function App() {
       )}
 
       {playingItem && (
+        <Suspense fallback={<div className="fixed inset-0 z-50 grid place-items-center bg-black text-white" role="status">
+          {settings.interfaceLanguage === 'pt' ? 'A abrir o player…' : 'Opening player…'}
+        </div>}>
         <VideoPlayer
           item={playingItem.item}
           addons={addons}
@@ -601,6 +609,7 @@ export default function App() {
           }
           cinemaEnabled={cinemaPlayerMode}
         />
+        </Suspense>
       )}
 
       {toast && (

@@ -323,11 +323,6 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           <option value="pt">{t(settings.interfaceLanguage, 'Portuguese')}</option>
         </select>
       </section>
-      {settings.interfaceLanguage === 'pt' && (
-        <p className="type-footnote -mt-4 mb-6 px-1" style={{ color: 'var(--color-text-secondary)' }}>
-          {t(settings.interfaceLanguage, 'When app language is Portuguese, playback uses FenixFlix only.')}
-        </p>
-      )}
 
       <div className="space-y-6">
         {/* 1. PLAYBACK */}

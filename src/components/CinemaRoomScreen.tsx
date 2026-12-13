@@ -1,3 +1,4 @@
+import { CINEMA_CODE_LENGTH, normalizeCinemaCode } from '../services/cinemaRoom';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUpRight, Check, Clapperboard, Copy, DoorOpen, Film, Link2, MessageCircle, Popcorn, RefreshCw, Search, Send, Sparkles, Ticket, Users } from 'lucide-react';
 import type { MediaItem } from '../types';
@@ -64,7 +65,7 @@ export const CinemaRoomScreen: React.FC<CinemaRoomScreenProps> = ({ language, it
   const [selectedSeason, setSelectedSeason] = useState(1);
   const [selectedEpisode, setSelectedEpisode] = useState(1);
   const deepLinkCode = useRef(new URLSearchParams(window.location.search).get('room') || '');
-  const [code, setCode] = useState(() => deepLinkCode.current.toUpperCase());
+  const [code, setCode] = useState(() => normalizeCinemaCode(deepLinkCode.current));
   const [titleQuery, setTitleQuery] = useState('');
   const [busy, setBusy] = useState(false);
   const [localError, setLocalError] = useState('');
@@ -160,7 +161,31 @@ export const CinemaRoomScreen: React.FC<CinemaRoomScreenProps> = ({ language, it
         <div className="arc-cinema-start-grid">
           <section className="arc-cinema-card arc-cinema-join-card">
             <div className="arc-cinema-section-title"><Link2 size={19} /><h2>{copy.join}</h2></div>
-            <div className="arc-cinema-join-row"><input value={code} maxLength={12} autoCapitalize="characters" autoCorrect="off" spellCheck={false} inputMode="text" onChange={(event) => setCode(event.target.value.toUpperCase().replace(/[^A-F0-9]/g, ''))} placeholder={copy.code} aria-label={copy.code} /><button type="button" onClick={join} disabled={code.length !== 12 || busy}>{copy.open}<ArrowUpRight size={16} /></button></div>
+            <form className="arc-cinema-join-row" onSubmit={(event) => {
+              event.preventDefault();
+              if (code.length === CINEMA_CODE_LENGTH && !busy) void join();
+            }}>
+              <input
+                value={code}
+                autoCapitalize="characters"
+                autoComplete="off"
+                spellCheck={false}
+                onChange={(event) => setCode(normalizeCinemaCode(event.target.value).slice(0, CINEMA_CODE_LENGTH))}
+                onPaste={(event) => {
+                  const pasted = normalizeCinemaCode(event.clipboardData.getData('text'));
+                  if (pasted.length === CINEMA_CODE_LENGTH) {
+                    event.preventDefault();
+                    setCode(pasted);
+                  }
+                }}
+                placeholder="XXXX-XXXX-XXXX"
+                aria-label={copy.code}
+              />
+              <button type="submit" disabled={code.length !== CINEMA_CODE_LENGTH || busy}>{copy.open}<ArrowUpRight size={16} /></button>
+            </form>
+            <p className="arc-cinema-join-note">{language === 'pt'
+              ? 'Introduz o código ou cola o convite de uma sala criada no browser. A app iOS usa salas locais separadas.'
+              : 'Enter a code or paste an invite from a browser room. The iOS app uses separate local rooms.'}</p>
           </section>
           <section className="arc-cinema-card arc-cinema-create-card">
             <div className="arc-cinema-create-heading"><div className="arc-cinema-empty-mark"><Film size={22} /></div><div><h2>{copy.empty}</h2></div></div>

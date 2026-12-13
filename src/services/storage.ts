@@ -15,6 +15,7 @@ const STORE_ADDONS = 'addons';
 const STORE_CACHE = 'catalogCache';
 const STORE_SETTINGS = 'settings';
 
+export const COTONET_MANIFEST_URL = 'https://cotonetnet-cotonet.hf.space/manifest.json';
 export const CINEMETA_URL = 'https://v3-cinemeta.strem.io';
 export const FENIXFLIX_MANIFEST_URL = 'https://fenixflix.fenixhub.online/qualities=4k,1080p,720p,sd%7Caudio=dublado,legendado%7Ccatalogs=populares_movie,populares_series,sazonal_movie,episodios_novos%7Cfallback=1/manifest.json';
 export const FROSTSTREAM_MANIFEST_URL = 'https://froststream.cc/manifest.json';
@@ -98,6 +99,37 @@ export const DEFAULT_ADDONS: AddonManifest[] = [
       { type: 'series', id: 'episodios_novos', name: 'Novos Episódios' },
     ],
     enabled: true,
+  },
+  {
+    id: 'org.cotonet.addon',
+    name: 'Cotonet',
+    version: '7.4.0',
+    description: 'Filmes e séries em português de Portugal.',
+    transportUrl: COTONET_MANIFEST_URL,
+    resources: ['catalog', 'meta', 'stream'],
+    types: ['movie', 'series'],
+    catalogs: [
+      { type: 'movie', id: 'cotonet_recentes', name: 'Cotonet — Mais Recentes' },
+      { type: 'movie', id: 'cotonet_todos', name: 'Cotonet — Todos', extraSupported: ['search', 'genre'] },
+      { type: 'series', id: 'cotonet_series_recentes', name: 'Cotonet Séries — Mais Recentes' },
+      { type: 'series', id: 'cotonet_series_todas', name: 'Cotonet Séries — Todas', extraSupported: ['search', 'genre'] },
+    ],
+    enabled: true,
+  },
+  {
+    id: 'org.mrzed0.streaming',
+    name: 'MrZed0.com VidKing',
+    version: '1.2.0',
+    description: 'Catálogos e streams de filmes e séries.',
+    transportUrl: 'https://stemio.mrzed0.com/manifest.json',
+    resources: ['stream', 'catalog'],
+    types: ['movie', 'series'],
+    catalogs: [
+      { type: 'movie', id: 'vidking_popular_movies', name: 'VidKing: Popular Movies' },
+      { type: 'series', id: 'vidking_top_tv', name: 'VidKing: Top Rated TV' },
+    ],
+    enabled: true,
+    isOfficial: false,
   },
   {
     id: 'com.froststream',
@@ -286,9 +318,7 @@ export async function getAddons(): Promise<AddonManifest[]> {
       request.onsuccess = async () => {
         let addons = request.result as AddonManifest[];
         if (!addons || addons.length === 0) {
-          for (const def of DEFAULT_ADDONS) {
-            await saveAddon(def);
-          }
+          await Promise.all(DEFAULT_ADDONS.map(saveAddon));
           addons = DEFAULT_ADDONS;
         } else {
           // Migrate legacy forced-Portuguese Torrentio entry to configurable Torrentio
@@ -352,7 +382,11 @@ export async function getAddons(): Promise<AddonManifest[]> {
             addons[addons.findIndex((a) => a.id === 'pw.ers.netflix-catalog')] = updatedStreamingCatalogs;
           }
         }
-        resolve(addons);
+        const missing = DEFAULT_ADDONS.filter((candidate) => !addons.some((addon) =>
+          addon.id === candidate.id || addon.transportUrl.replace(/\/$/, '') === candidate.transportUrl
+        ));
+        await Promise.all(missing.map(saveAddon));
+        resolve([...addons, ...missing]);
       };
       request.onerror = () => reject(request.error);
     });

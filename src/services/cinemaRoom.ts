@@ -1,3 +1,15 @@
+export const CINEMA_CODE_LENGTH = 12;
+
+export function normalizeCinemaCode(input: string): string {
+  const value = input.trim();
+  let code = value;
+  if (/^https?:\/\//i.test(value)) {
+    try { code = new URL(value).searchParams.get('room') ?? ''; }
+    catch { return ''; }
+  }
+  return code.toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
 import type { MediaItem } from '../types';
 
 export interface CinemaMember {

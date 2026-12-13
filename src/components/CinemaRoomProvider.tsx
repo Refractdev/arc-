@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Peer, type DataConnection } from 'peerjs';
 import type { MediaItem } from '../types';
-import { getSharedPositionMs, toCinemaTitle, type CinemaAction, type CinemaReaction, type CinemaRoomSnapshot, type CinemaScreening } from '../services/cinemaRoom';
+import { normalizeCinemaCode, getSharedPositionMs, toCinemaTitle, type CinemaAction, type CinemaReaction, type CinemaRoomSnapshot, type CinemaScreening } from '../services/cinemaRoom';
 
 interface PresenceSeat { userId: string; displayName: string; ready: boolean; mediaReady: boolean; buffering: boolean; }
 interface Whisper { id: string; userId: string; displayName: string; text: string; }
@@ -203,31 +203,65 @@ export const CinemaRoomProvider: React.FC<React.PropsWithChildren> = ({ children
   }, [bindConnection, closePeer, commitRoom, identity.displayName, identityId, updatePresence]);
 
   const joinByCode = useCallback(async (code: string) => {
-    const normalized = code.trim().toUpperCase();
-    if (!/^[A-F0-9]{12}$/.test(normalized)) throw new Error('O código deve ter 12 caracteres.');
-    closePeer(); setError('');
-    const peer = new Peer(); peerRef.current = peer; hostRef.current = false;
-    const waitOpen = new Promise<void>((resolve, reject) => {
-      const timeout = window.setTimeout(() => reject(new Error('Não foi possível ligar ao serviço de salas.')), 15000);
-      peer.once('open', () => { window.clearTimeout(timeout); resolve(); });
-      peer.once('error', (cause) => { window.clearTimeout(timeout); reject(cause); });
-    });
-    await waitOpen;
-    const connection = peer.connect(normalized, { reliable: true, metadata: { id: identityId } });
-    bindConnection(connection);
-    await new Promise<void>((resolve, reject) => {
-      const timeout = window.setTimeout(() => reject(new Error('Sala não encontrada. Confirma o código e verifica se o PC anfitrião continua ligado.')), 15000);
-      connection.on('open', () => { connection.send({ type: 'join', id: identityId, displayName: identity.displayName } satisfies RoomMessage); });
-      connection.on('data', (packet) => {
-        if ((packet as RoomMessage)?.type === 'snapshot') { window.clearTimeout(timeout); resolve(); }
+    const normalized = normalizeCinemaCode(code);
+    if (!/^[A-Z0-9]{12}$/.test(normalized)) throw new Error('O código deve ter 12 letras ou números.');
+    closePeer();
+    setError('');
+    const peer = new Peer();
+    peerRef.current = peer;
+    hostRef.current = false;
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const timer = window.setTimeout(() => {
+          cleanup();
+          reject(new Error('Não foi possível ligar ao serviço de salas.'));
+        }, 8000);
+        const opened = () => { cleanup(); resolve(); };
+        const failed = (cause: Error) => { cleanup(); reject(cause); };
+        function cleanup() {
+          window.clearTimeout(timer);
+          peer.off('open', opened);
+          peer.off('error', failed);
+        }
+        peer.on('open', opened);
+        peer.on('error', failed);
       });
-      connection.on('error', () => { window.clearTimeout(timeout); reject(new Error('Não foi possível ligar à sala. Confirma o código e tenta novamente.')); });
-      connection.on('close', () => { window.clearTimeout(timeout); reject(new Error('O PC anfitrião fechou a sala.')); });
-    });
+      const connection = peer.connect(normalized, { reliable: true, metadata: { id: identityId } });
+      bindConnection(connection);
+      await new Promise<void>((resolve, reject) => {
+        const timer = window.setTimeout(() => fail(new Error('Sala não encontrada. Confirma o código e se o anfitrião continua ligado.')), 10000);
+        const onData = (packet: unknown) => {
+          if ((packet as RoomMessage)?.type !== 'snapshot') return;
+          cleanup();
+          resolve();
+        };
+        const onError = () => fail(new Error('Não foi possível ligar à sala. Confirma o código e tenta novamente.'));
+        const onClose = () => fail(new Error('A ligação à sala foi fechada.'));
+        function fail(cause: Error) { cleanup(); reject(cause); }
+        function cleanup() {
+          window.clearTimeout(timer);
+          peer.off('error', onError);
+          connection.off('data', onData);
+          connection.off('error', onError);
+          connection.off('close', onClose);
+        }
+        peer.on('error', onError);
+        connection.on('data', onData);
+        connection.on('error', onError);
+        connection.on('close', onClose);
+      });
+    } catch (cause) {
+      if (peerRef.current === peer) {
+        closePeer();
+        commitRoom(null);
+        updatePresence([]);
+      }
+      throw cause;
+    }
     const roomUrl = new URL(window.location.href);
     roomUrl.searchParams.set('room', normalized);
     window.history.replaceState({}, '', roomUrl.toString());
-  }, [bindConnection, closePeer, identity.displayName, identityId]);
+  }, [bindConnection, closePeer, commitRoom, identityId, updatePresence]);
 
   const setReady = useCallback(async (ready: boolean) => {
     localReadyRef.current = ready; publishPresence({ ready });
