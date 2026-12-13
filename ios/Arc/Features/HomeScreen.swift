@@ -321,6 +321,8 @@ struct CatalogScreen: View {
     @State private var loading = false
     @State private var hasMore = true
     @State private var error: String?
+    @State private var cursor = 0
+    @State private var requestID = UUID()
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 20) {
@@ -334,6 +336,9 @@ struct CatalogScreen: View {
                 }
                 MediaGrid(items: items)
                 if loading { ProgressView() }
+                if !loading, items.isEmpty, error == nil {
+                    ContentUnavailableView("Sem títulos", systemImage: "film")
+                }
                 if let error {
                     Text(error).foregroundStyle(.secondary)
                     Button("Tentar novamente") { Task { await load(reset: items.isEmpty) } }
@@ -350,21 +355,24 @@ struct CatalogScreen: View {
         .task(id: genre) { await load(reset: true) }
     }
     private func load(reset: Bool) async {
-        guard !loading else { return }
+        guard reset || (!loading && hasMore) else { return }
+        let id = UUID()
+        requestID = id
         loading = true; error = nil
-        defer { loading = false }
+        if reset { cursor = 0; items = []; hasMore = true }
+        defer { if requestID == id { loading = false } }
         do {
             var extra: [String: String] = [:]
-            if !reset { extra["skip"] = String(items.count) }
+            if !reset { extra["skip"] = String(cursor) }
             if !genre.isEmpty { extra["genre"] = genre }
-            let result = try await AddonClient(transportURL: rail.addonURL).catalog(type: rail.catalog.type, id: rail.catalog.id, extra: extra)
-            if Task.isCancelled { return }
-            var seen = Set(reset ? [] : items.map(\.key))
-            let fresh = result.filter { seen.insert($0.key).inserted }
-            if reset { items = fresh } else { items += fresh }
-            hasMore = !fresh.isEmpty && !result.isEmpty
+            let result = try await AddonClient(transportURL: rail.addonURL).catalogPage(type: rail.catalog.type, id: rail.catalog.id, extra: extra)
+            guard !Task.isCancelled, requestID == id else { return }
+            let combined = CatalogRanking.unique(items + result)
+            hasMore = rail.catalog.supportsSkip && combined.count > items.count
+            cursor += result.count
+            items = combined
         } catch {
-            if !Task.isCancelled { self.error = "Não foi possível carregar o catálogo." }
+            if !Task.isCancelled, requestID == id { self.error = "Não foi possível carregar o catálogo." }
         }
     }
 }

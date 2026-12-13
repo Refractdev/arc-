@@ -3,6 +3,33 @@ import SwiftData
 @testable import Arc
 
 final class ArcTests: XCTestCase {
+    func testDeadlineDoesNotWaitForUncooperativeOperation() async {
+        let clock = ContinuousClock()
+        let start = clock.now
+        let result: Int? = await Deadline.race(seconds: 0.05) {
+            await withCheckedContinuation { continuation in
+                DispatchQueue.global().asyncAfter(deadline: .now() + 1) { continuation.resume(returning: 1) }
+            }
+        }
+        XCTAssertNil(result)
+        XCTAssertLessThan(start.duration(to: clock.now), .milliseconds(750))
+    }
+
+    func testSearchMatchesAliasesWithoutAdmittingUnrelatedTitles() {
+        var item = MetaPreview(id: "tt1", type: "movie", name: "O Fabuloso Destino de Amélie Poulain")
+        item.originalTitle = "Le Fabuleux Destin d’Amélie Poulain"
+        item.alternateTitles = ["Amélie"]
+        XCTAssertEqual(CatalogRanking.titleMatch(item, query: "amelie"), 3)
+        XCTAssertEqual(CatalogRanking.titleMatch(item, query: "le fabuleux"), 2)
+        XCTAssertEqual(CatalogRanking.titleMatch(item, query: "poulain fabuloso"), 1)
+        XCTAssertEqual(CatalogRanking.titleMatch(item, query: "amélie em paris"), 0)
+    }
+
+    func testYouTubeTrailerAddresses() throws {
+        let data = Data(#"{"id":"tt1","type":"movie","name":"Arc","trailers":[{"source":" https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=5 ","type":"Trailer"},{"source":"https://youtu.be/dQw4w9WgXcQ"},{"source":"https://www.youtube.com/live/abcdefghijk"}]}"#.utf8)
+        XCTAssertEqual(try JSONDecoder().decode(MetaPreview.self, from: data).youtubeTrailerIDs, ["dQw4w9WgXcQ", "abcdefghijk"])
+    }
+
     func testSubtitleFormats() {
         let srt = "1\r\n00:00:01,200 --> 00:00:04,000\r\nOlá <i>arc</i>\r\n\r\n2\r\n00:00:05,000 --> 00:00:06,000\r\nA seguir"
         let cues = SubtitleParser.parse(srt)

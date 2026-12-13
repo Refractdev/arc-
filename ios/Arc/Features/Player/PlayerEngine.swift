@@ -413,6 +413,8 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     }
 
     private func loadSubtitles(request: PlaybackRequest, addons: AddonStore, generation: UUID) async {
+        if addons.addons(withResource: "subtitles").isEmpty { await addons.waitForManifests() }
+        guard !Task.isCancelled, generation == requestGeneration else { return }
         let type = request.episode == nil ? request.media.type : "series"
         var ids = [request.videoID]
         if let imdbID = request.media.imdbID {
@@ -753,6 +755,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
 
     func seek(_ value: Double, notify: Bool = true) {
         guard value.isFinite else { return }
+        if playbackStarted { initialOffset = 0 }
         let target = max(0, duration > 0 ? min(value, duration) : value)
         position = target
         if backend == .vlc {
@@ -908,7 +911,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
 
     nonisolated func mediaPlayerTimeChanged(_ aNotification: Notification) {
         Task { @MainActor in
-            guard backend == .vlc else { return }
+            guard backend == .vlc, subtitleBackendReady else { return }
             update(position: Double(vlc.time.intValue) / 1000, duration: Double(vlc.media?.length.intValue ?? 0) / 1000)
             torrentPeers = TorrentStreamer.shared.peers
             torrentRate = TorrentStreamer.shared.downloadRate

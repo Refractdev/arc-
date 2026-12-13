@@ -25,6 +25,7 @@ final class ArcUITests: XCTestCase {
         app.swipeUp()
         app.buttons.matching(NSPredicate(format: "label CONTAINS 'Avengers: Endgame'")).firstMatch.tap()
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Reproduzir'")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons.matching(identifier: "Voltar").count, 1)
         snapshot("07-title", app)
     }
     @MainActor func testAccessibilityLargeText() throws {

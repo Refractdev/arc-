@@ -162,6 +162,7 @@ struct PlayerScreen: View {
         }
         .onDisappear {
             hideTask?.cancel()
+            app.recordPlayback(active, position: engine.position, duration: engine.duration)
             if room.isHost { room.broadcastPlayback(position: engine.position, playing: false, rate: engine.speed, videoID: active.videoID) }
             room.onPlayback = nil
             if !engine.pipActive { engine.stop() }
@@ -229,7 +230,8 @@ struct PlayerScreen: View {
 
     private func setLandscape(_ enabled: Bool) {
         landscape = enabled
-        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else { return }
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+            .first(where: { $0.activationState == .foregroundActive }) else { landscape = false; return }
         let mask: UIInterfaceOrientationMask = enabled ? .landscape : .portrait
         scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { _ in
             guard enabled else { return }
@@ -393,6 +395,7 @@ struct PlayerScreen: View {
         if playback.episode == nil, playback.media.isSeries, (playback.media.videos ?? []).isEmpty {
             detailed = await detailTask.value
         }
+        guard !Task.isCancelled else { detailTask.cancel(); return }
         resolvedMedia = detailed
         if current == nil, request.episode == nil, let videos = detailed.videos, !videos.isEmpty {
             let resume = app.progress.first { $0.mediaId == detailed.id && $0.fraction < 0.95 }
@@ -445,6 +448,7 @@ struct PlayerScreen: View {
             resume: (entry?.fraction ?? 1) < 0.95 ? (entry?.position ?? 0) : 0,
             reloadSources: reloadSources
         )
+        guard !Task.isCancelled else { detailTask.cancel(); return }
         if detailed.videos == nil || detailed.logo == nil || detailed.description == nil {
             Task { @MainActor in
                 let enriched = await detailTask.value

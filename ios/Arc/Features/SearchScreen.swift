@@ -193,13 +193,28 @@ struct GenreScreen: View {
         }
         .navigationTitle(title)
         .task {
-            let rails = addons.rails.filter { $0.catalog.genres.contains(genre) }
-            var found: [MetaPreview] = []
-            for rail in rails.prefix(4) {
-                found += (try? await AddonClient(transportURL: rail.addonURL).catalog(type: rail.catalog.type, id: rail.catalog.id, extra: ["genre": genre])) ?? []
+            let aliases = Set([title, genre].map(CatalogRanking.normalized))
+            let rails = addons.rails
+            let local = rails.flatMap(\.items).filter { item in
+                (item.genres ?? []).contains { aliases.contains(CatalogRanking.normalized($0)) }
             }
-            var keys = Set<String>()
-            items = found.filter { keys.insert($0.key).inserted }
+            let found = await withTaskGroup(of: [MetaPreview].self) { group in
+                for rail in rails.filter({ $0.catalog.genres.contains { aliases.contains(CatalogRanking.normalized($0)) } }).prefix(4) {
+                    guard let value = rail.catalog.genres.first(where: { aliases.contains(CatalogRanking.normalized($0)) }) else { continue }
+                    group.addTask {
+                        await Deadline.race(seconds: 5) {
+                            try? await AddonClient(transportURL: rail.addonURL).catalog(
+                                type: rail.catalog.type, id: rail.catalog.id, extra: ["genre": value]
+                            )
+                        } ?? []
+                    }
+                }
+                var result: [MetaPreview] = []
+                for await page in group { result += page }
+                return result
+            }
+            guard !Task.isCancelled else { return }
+            items = CatalogRanking.unique(local + found)
             loading = false
         }
     }

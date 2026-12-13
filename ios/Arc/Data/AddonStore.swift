@@ -27,6 +27,7 @@ final class AddonStore: ObservableObject {
     @Published private(set) var trendingMetadata: [MetaPreview] = []
     private var context: ModelContext?
     private var didLoad = false
+    private var loadingManifests = false
     private var retryTask: Task<Void, Never>?
     private var retryDelay = 10
     private var streamCache: [String: (date: Date, items: [StreamSource])] = [:]
@@ -54,8 +55,8 @@ final class AddonStore: ObservableObject {
     func loadIfNeeded() async { if !didLoad { await load() } }
     func load() async {
         guard !isLoading, let context else { return }
-        isLoading = true; lastError = nil
-        defer { isLoading = false; didLoad = true }
+        isLoading = true; loadingManifests = true; lastError = nil
+        defer { isLoading = false; loadingManifests = false; didLoad = true }
         do {
             var records = try context.fetch(FetchDescriptor<AddonRecord>(sortBy: [SortDescriptor(\.addedAt)]))
             for url in AddonRegistry.defaultURLs where !records.contains(where: { $0.transportURL == url.absoluteString }) {
@@ -96,6 +97,7 @@ final class AddonStore: ObservableObject {
                 }
             }
             try context.save()
+            loadingManifests = false
             unavailableURLs = targets.map { $0.0 }.filter { id in !addons.contains { $0.id == id } }
             await loadRails()
             if failed { scheduleManifestRetry() } else { retryDelay = 10 }
@@ -272,16 +274,30 @@ final class AddonStore: ObservableObject {
     func detail(_ item: MetaPreview) async -> MetaPreview {
         await withTaskGroup(of: MetaPreview?.self) { group in
             for addon in addons(withResource: "meta") {
+                guard let id = resourceID("meta", type: item.type, candidates: [item.id] + [item.imdbID].compactMap { $0 }, for: addon) else { continue }
                 group.addTask {
                     await Deadline.race(seconds: 5) {
-                        try? await addon.client.meta(type: item.type, id: item.id)
+                        try? await addon.client.meta(type: item.type, id: id)
                     }
                 }
             }
+            var best = item
             for await meta in group {
-                if let meta { group.cancelAll(); return meta }
+                guard var meta else { continue }
+                meta.id = item.id
+                meta.type = item.type
+                if !item.name.isEmpty && item.name != "Título" { meta.name = item.name }
+                meta.mergeRankingMetadata(from: item)
+                meta.background = meta.background ?? item.background
+                meta.logo = meta.logo ?? item.logo
+                meta.genres = meta.genres ?? item.genres
+                if !item.isSeries || !(meta.videos ?? []).isEmpty {
+                    group.cancelAll()
+                    return meta
+                }
+                if best == item { best = meta }
             }
-            return item
+            return best
         }
     }
     func prewarm(_ item: MetaPreview, videoID: String) {
@@ -293,6 +309,27 @@ final class AddonStore: ObservableObject {
         videoID: String,
         reload: Bool = false,
         onUpdate: (@MainActor ([StreamSource]) -> Void)? = nil
+    ) async -> [StreamSource] {
+        let before = Set(addons(withResource: "stream").map(\.id))
+        let initial = await streamsFromLoadedAddons(item, videoID: videoID, reload: reload, onUpdate: onUpdate)
+        await waitForManifests()
+        let after = Set(addons(withResource: "stream").map(\.id))
+        guard !Task.isCancelled, !after.isSubset(of: before) else { return initial }
+        return await streamsFromLoadedAddons(item, videoID: videoID, reload: reload) { partial in
+            var seen = Set<String>()
+            onUpdate?((partial + initial).filter { seen.insert($0.id).inserted })
+        }
+    }
+
+    func waitForManifests() async {
+        while loadingManifests && !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(150))
+        }
+    }
+
+    private func streamsFromLoadedAddons(
+        _ item: MetaPreview, videoID: String, reload: Bool,
+        onUpdate: (@MainActor ([StreamSource]) -> Void)?
     ) async -> [StreamSource] {
         let canonical = videoID.hasPrefix("cotonet:tt") ? String(videoID.dropFirst("cotonet:".count)) : videoID
         let log = playbackLog
