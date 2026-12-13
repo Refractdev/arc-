@@ -68,7 +68,7 @@ struct PlayerScreen: View {
                         Spacer(minLength: 8)
                         HStack(spacing: 26) {
                             playerButton("gobackward.10", label: "Recuar 10 segundos") { engine.seek(engine.position - 10) }
-                            playerButton(engine.playing ? "pause.fill" : "play.fill", label: engine.playing ? "Pausar" : "Reproduzir", emphasized: true) { engine.toggle() }
+                            playerButton(engine.wantsPlayback ? "pause.fill" : "play.fill", label: engine.wantsPlayback ? "Pausar" : "Reproduzir", emphasized: true) { engine.toggle() }
                             playerButton("goforward.10", label: "Avançar 10 segundos") { engine.seek(engine.position + 10) }
                         }
                         Spacer(minLength: 8)
@@ -126,6 +126,14 @@ struct PlayerScreen: View {
                         .padding(11)
                         .background(.black.opacity(0.58), in: Circle())
                         .allowsHitTesting(false)
+                }
+                if let notice = engine.notice {
+                    VStack {
+                        Spacer()
+                        Text(notice).font(.caption).padding(10)
+                            .background(.black.opacity(0.8), in: Capsule())
+                            .padding(.bottom, 160)
+                    }.allowsHitTesting(false)
                 }
                 if let error = engine.error {
                     VStack(spacing: 16) {

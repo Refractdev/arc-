@@ -19,6 +19,8 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
 
     @Published var backend: Backend = .native
     @Published var playing = false
+    @Published var wantsPlayback = true
+    @Published var notice: String?
     @Published var position = 0.0
     @Published var duration = 0.0
     @Published var loading = false
@@ -83,6 +85,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     private var attemptGeneration = UUID()
     private var receivedPlaybackTime = false
     private var pendingNativeSeek: UUID?
+    private var noticeTask: Task<Void, Never>?
     private var vlcPiPTask: Task<Void, Never>?
     private weak var vlcSurface: VLCVideoSurface?
     private var pipRequested = false
@@ -104,7 +107,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
                 case .playing:
                     self.showPlayingVideo()
                 case .waitingToPlayAtSpecifiedRate:
-                    self.loading = !self.playbackStarted
+                    self.loading = true
                 case .paused:
                     if self.playbackStarted { self.playing = false; self.loading = false }
                 @unknown default: break
@@ -281,6 +284,8 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     }
 
     func prepare(request: PlaybackRequest, addons: AddonStore, preferences: Preferences, resume: Double, reloadSources: Bool = false) async {
+        wantsPlayback = true
+        notice = nil
         let generation = UUID()
         requestGeneration = generation
         attemptGeneration = UUID()
@@ -589,7 +594,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
                     } else if self.pendingNativeSeek != nil {
                         return
                     }
-                    self.player.playImmediately(atRate: self.speed)
+                    if self.wantsPlayback { self.player.playImmediately(atRate: self.speed) }
                 }
             }
         }
@@ -632,7 +637,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         ])
         vlc.media = media
         vlc.rate = speed
-        vlc.play()
+        if wantsPlayback { vlc.play() }
         selectedAudio = "Original"
         _ = options
     }
@@ -745,18 +750,31 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     }
 
     func toggle() {
-        let shouldPlay = !playing
+        let shouldPlay = !wantsPlayback
+        wantsPlayback = shouldPlay
+        if !shouldPlay { loading = false }
         if backend == .vlc {
             if shouldPlay { vlc.play() } else { vlc.pause() }
         } else {
             if shouldPlay { player.playImmediately(atRate: speed) } else { player.pause() }
         }
-        playing = shouldPlay
         onTransport?(position, shouldPlay, speed)
     }
 
     func seek(_ value: Double, notify: Bool = true) {
         guard value.isFinite else { return }
+        if backend == .vlc && !vlc.isSeekable {
+            notice = "Esta fonte não permite avançar o vídeo."
+            noticeTask?.cancel()
+            noticeTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(3))
+                guard !Task.isCancelled else { return }
+                self?.notice = nil
+            }
+            return
+        }
+        noticeTask?.cancel()
+        notice = nil
         if playbackStarted { initialOffset = 0 }
         let target = max(0, duration > 0 ? min(value, duration) : value)
         position = target
@@ -766,11 +784,15 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         } else {
             let seekID = UUID()
             pendingNativeSeek = seekID
+            loading = true
             let tolerance = CMTime(seconds: 0.25, preferredTimescale: 600)
             player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: tolerance, toleranceAfter: tolerance) { [weak self] _ in
                 Task { @MainActor in
                     guard let self, self.pendingNativeSeek == seekID else { return }
                     self.pendingNativeSeek = nil
+                    let current = self.player.currentTime().seconds
+                    if current.isFinite { self.position = current }
+                    self.loading = self.player.timeControlStatus == .waitingToPlayAtSpecifiedRate
                 }
             }
         }
@@ -784,6 +806,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     }
 
     func sync(position: Double, playing: Bool, rate: Float) {
+        wantsPlayback = playing
         if abs(self.position - position) > 1.2 { seek(position, notify: false) }
         speed = rate
         if backend == .vlc {
@@ -839,10 +862,11 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     private func showPlayingVideo() {
         playbackStarted = true
         playing = true
-        loading = false
+        if pendingNativeSeek == nil { loading = false }
     }
 
     func stop() {
+        noticeTask?.cancel()
         requestGeneration = UUID()
         attemptGeneration = UUID()
         selectTask?.cancel()
@@ -888,7 +912,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
             let state = vlc.state
             switch state {
             case .buffering:
-                loading = !playbackStarted
+                loading = true
             case .playing:
                 if !playbackStarted {
                     resumeVLCIfSeekable()
