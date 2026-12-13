@@ -129,7 +129,7 @@ struct TitleScreen: View {
     private var hero: some View {
         let poster = media.posterURL ?? item.posterURL
         let artwork = poster ?? media.backdropURL ?? item.backdropURL
-        VStack(alignment: .leading, spacing: 12) {
+        return VStack(alignment: .leading, spacing: 12) {
             ZStack(alignment: .bottomLeading) {
                 AsyncPoster(url: artwork, width: 1200)
                 LinearGradient(colors: [.clear, .clear, Theme.background], startPoint: .top, endPoint: .bottom)
