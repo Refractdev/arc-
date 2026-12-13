@@ -19,6 +19,8 @@
 - Não declares suporte de PiP, codecs, legendas, VLC ou outros backends sem confirmar a implementação e os testes disponíveis.
 - Mantém os estados do player simples e verdadeiros: não mostres “a iniciar vídeo” por tempo indefinido nem indiques pausa quando a reprodução já começou.
 
+Antes de alterar a interface, lê `DESIGN.md` e `UX.md` na raiz.
+
 ## Forma de trabalhar
 
 - Investiga a causa no código atual antes de alterar comportamento; não te baseies em linhas antigas, capturas ou suposições.
