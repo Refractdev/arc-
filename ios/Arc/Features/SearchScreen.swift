@@ -41,6 +41,12 @@ struct SearchScreen: View {
                     }
 
                     SectionHeader(title: "Géneros")
+                    if showcase.isEmpty {
+                        Text("Os géneros aparecem quando o catálogo estiver disponível.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 20)
+                    }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 155), spacing: 12)], spacing: 12) {
                         ForEach(showcase) { genre in
                             NavigationLink {
