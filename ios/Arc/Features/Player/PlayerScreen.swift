@@ -303,29 +303,7 @@ struct PlayerScreen: View {
                         }
                     }
                 }
-                Section("Legendas embutidas") {
-                    Button("Desativar") { engine.selectEmbedded(nil) }
-                    ForEach(engine.subtitleOptions) { option in
-                        Button { engine.selectEmbedded(option) } label: {
-                            HStack {
-                                Text(option.name)
-                                Spacer()
-                                if engine.selectedSubtitle == option.name { Image(systemName: "checkmark") }
-                            }
-                        }
-                    }
-                }
-                Section("Legendas externas") {
-                    ForEach(engine.externalSubtitles, id: \.url) { subtitle in
-                        Button { engine.selectExternal(subtitle) } label: {
-                            HStack {
-                                Text(subtitle.lang.subtitleLanguageName)
-                                Spacer()
-                                if engine.selectedSubtitle == subtitle.id { Image(systemName: "checkmark") }
-                            }
-                        }
-                    }
-                }
+                subtitleSection
             case .episodes:
                 let videos = (active.media.videos ?? [])
                     .filter { ($0.season ?? 0) > 0 }
@@ -354,6 +332,35 @@ struct PlayerScreen: View {
         .navigationTitle(panelTitle(value))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { Button("Fechar") { panel = nil } }
+    }
+
+    private var subtitleSection: some View {
+        let codes = Set(engine.externalSubtitles.map { $0.lang.subtitleLanguageCode })
+            .union(engine.subtitleOptions.compactMap { $0.language?.subtitleLanguageCode })
+        let languages = codes.sorted { $0.subtitleLanguageName.localizedStandardCompare($1.subtitleLanguageName) == .orderedAscending }
+        return Section("Legendas") {
+            if languages.isEmpty { Text("Sem idiomas disponíveis").foregroundStyle(.secondary) }
+            ForEach(languages, id: \.self) { code in
+                let embedded = engine.subtitleOptions.first { $0.language?.subtitleLanguageCode == code }
+                let external = engine.externalSubtitles.first { $0.lang.subtitleLanguageCode == code }
+                let selected = engine.subtitleOptions.contains {
+                    $0.language?.subtitleLanguageCode == code && $0.name == engine.selectedSubtitle
+                } || engine.externalSubtitles.contains {
+                    $0.lang.subtitleLanguageCode == code && $0.url == engine.selectedSubtitle
+                }
+                Button {
+                    if selected { engine.selectEmbedded(nil) }
+                    else if let embedded { engine.selectEmbedded(embedded) }
+                    else if let external { engine.selectExternal(external) }
+                } label: {
+                    HStack {
+                        Text(code.subtitleLanguageName)
+                        Spacer()
+                        if selected { Image(systemName: "checkmark") }
+                    }
+                }
+            }
+        }
     }
 
     private func panelTitle(_ value: PlayerPanel) -> String {

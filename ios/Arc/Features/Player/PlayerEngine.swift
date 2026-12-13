@@ -61,6 +61,11 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     private var previousTick = -1
     private var loadTask: Task<Void, Never>?
     private var subtitleTask: Task<Void, Never>?
+    private var subtitleCatalogTask: Task<Void, Never>?
+    private var addonSubtitles: [SubtitleSource] = []
+    private var sourceSubtitles: [SubtitleSource] = []
+    private var subtitleChoiceMade = false
+    private var subtitleBackendReady = false
     private var selectTask: Task<Void, Never>?
     private var selectSourceTask: Task<Void, Never>?
     private var initialOffset = 0.0
@@ -249,6 +254,12 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         fallbackTask = nil
         fallbackPending = false
         stopPlayback(keepSourceList: false)
+        subtitleCatalogTask?.cancel()
+        addonSubtitles = []
+        sourceSubtitles = []
+        externalSubtitles = []
+        selectedSubtitle = "off"
+        subtitleChoiceMade = false
         self.preferences = preferences
         error = nil
         do {
@@ -269,6 +280,9 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         resolvingSources = true
         switchingSource = false
         sources = []
+        subtitleCatalogTask = Task { [weak self] in
+            await self?.loadSubtitles(request: request, addons: addons, generation: generation)
+        }
         let found = await addons.streams(request.media, videoID: request.videoID, reload: reloadSources) { [weak self] partial in
             guard let self, self.requestGeneration == generation, !Task.isCancelled else { return }
             self.sources = StreamResolver.rank(partial, preferences: preferences)
@@ -287,8 +301,6 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         sources = StreamResolver.rank(found, preferences: preferences)
         resolvingSources = false
         if attempts == 0 || selectedSource.map(failed.contains) == true { await playNext() }
-        guard !Task.isCancelled, requestGeneration == generation else { return }
-        await loadSubtitles(request: request, addons: addons)
     }
 
     func canPlay(_ source: StreamSource) -> Bool {
@@ -352,14 +364,25 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         }
     }
 
-    private func loadSubtitles(request: PlaybackRequest, addons: AddonStore) async {
-        externalSubtitles = sources.flatMap { $0.subtitles ?? [] }
-        let providers = addons.addons(withResource: "subtitles")
+    private func loadSubtitles(request: PlaybackRequest, addons: AddonStore, generation: UUID) async {
+        let type = request.episode == nil ? request.media.type : "series"
+        var ids = [request.videoID]
+        if let imdbID = request.media.imdbID {
+            if let episode = request.episode, let season = episode.season, let number = episode.episode {
+                ids.insert("\(imdbID):\(season):\(number)", at: 0)
+            } else if !request.media.isSeries {
+                ids.insert(imdbID, at: 0)
+            }
+        }
+        let providers = addons.addons(withResource: "subtitles").compactMap { addon -> (AddonStore.LoadedAddon, String)? in
+            guard let id = addons.resourceID("subtitles", type: type, candidates: ids, for: addon) else { return nil }
+            return (addon, id)
+        }
         let fetched = await withTaskGroup(of: [SubtitleSource].self) { group in
-            for addon in providers {
+            for (addon, id) in providers {
                 group.addTask {
                     await Deadline.race(seconds: 5) {
-                        try? await addon.client.subtitles(type: request.media.type, id: request.videoID)
+                        try? await addon.client.subtitles(type: type, id: id)
                     } ?? []
                 }
             }
@@ -367,13 +390,22 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
             for await tracks in group { result += tracks }
             return result
         }
-        guard !Task.isCancelled else { return }
-        externalSubtitles += fetched
+        guard !Task.isCancelled, generation == requestGeneration else { return }
+        addonSubtitles = fetched
+        refreshSubtitleChoices()
+    }
+
+    private func refreshSubtitleChoices() {
         var seen = Set<String>()
-        externalSubtitles = externalSubtitles.filter { seen.insert($0.url).inserted }
-        if let preferred = preferences?.subtitleLanguage, preferred != "off" {
+        externalSubtitles = (sourceSubtitles + addonSubtitles).filter {
+            guard let url = URL(string: $0.url), url.host != nil,
+                  ["http", "https"].contains(url.scheme ?? "") else { return false }
+            return seen.insert($0.url).inserted
+        }
+        if subtitleBackendReady, !subtitleChoiceMade, selectedSubtitle == "off",
+           let preferred = preferences?.subtitleLanguage, preferred != "off" {
             if let match = externalSubtitles.first(where: { $0.lang.subtitleLanguageCode == preferred }) {
-                selectExternal(match)
+                selectExternal(match, userInitiated: false)
             }
         }
     }
@@ -390,6 +422,10 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         playbackStarted = false
         error = nil
         stopPlayback(keepSourceList: true)
+        sourceSubtitles = source.subtitles ?? []
+        let previousSubtitle = selectedSubtitle
+        selectedSubtitle = "off"
+        refreshSubtitleChoices()
         do {
             let url: URL
             switch source.playbackKind {
@@ -424,6 +460,12 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
                 startVLC(url: url, options: source)
             } else {
                 startNative(url: url)
+            }
+            subtitleBackendReady = true
+            if subtitleChoiceMade, let match = externalSubtitles.first(where: { $0.url == previousSubtitle }) {
+                selectExternal(match, userInitiated: false)
+            } else {
+                refreshSubtitleChoices()
             }
         } catch {
             guard !Task.isCancelled, attemptGeneration == attempt else { return }
@@ -506,7 +548,8 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
                     item.select(option, in: audioGroup)
                     selectedAudio = option.displayName
                 }
-                if let subtitleGroup, let preferred = preferences?.subtitleLanguage, preferred != "off",
+                if !subtitleChoiceMade, selectedSubtitle == "off",
+                   let subtitleGroup, let preferred = preferences?.subtitleLanguage, preferred != "off",
                    let option = subtitleGroup.options.first(where: { $0.locale?.language.languageCode?.identifier == preferred }) {
                     item.select(option, in: subtitleGroup)
                     selectedSubtitle = option.displayName
@@ -532,7 +575,6 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         vlc.rate = speed
         vlc.play()
         selectedAudio = "Original"
-        selectedSubtitle = "off"
         _ = options
     }
 
@@ -546,19 +588,31 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         subtitleOptions = vlc.videoSubTitlesIndexes.enumerated().map { index, value in
             let number = (value as? NSNumber)?.intValue ?? index
             let name = index < vlc.videoSubTitlesNames.count ? (vlc.videoSubTitlesNames[index] as? String ?? "Legenda \(index + 1)") : "Legenda \(index + 1)"
-            return TrackOption(id: number, name: name, language: nil)
+            return TrackOption(id: number, name: name, language: Self.trackLanguage(name))
         }
         for option in audioOptions where option.name.subtitleLanguageCode == preferredAudio || option.name.localizedCaseInsensitiveContains(languageName(preferredAudio)) {
             vlc.currentAudioTrackIndex = Int32(option.id)
             selectedAudio = option.name
             break
         }
-        if preferredSubtitle != "off" {
+        if !subtitleChoiceMade, selectedSubtitle == "off", preferredSubtitle != "off" {
             for option in subtitleOptions where option.name.subtitleLanguageCode == preferredSubtitle || option.name.localizedCaseInsensitiveContains(languageName(preferredSubtitle)) {
                 vlc.currentVideoSubTitleIndex = Int32(option.id)
                 selectedSubtitle = option.name
                 break
             }
+        }
+    }
+
+    private static func trackLanguage(_ label: String) -> String? {
+        let words = label.lowercased().split { !$0.isLetter && $0 != "-" }
+        let codes = ["pt", "en", "es", "fr", "de", "it", "ja", "ko", "zh", "ru", "ar", "hi", "tr", "pl", "nl", "sv", "da", "fi", "el", "he", "uk", "ro", "vi", "id", "th"]
+        return codes.first { code in
+            words.contains { String($0).subtitleLanguageCode == code }
+                || ["pt", "en", code].contains { locale in
+                    guard let name = Locale(identifier: locale).localizedString(forLanguageCode: code) else { return false }
+                    return label.localizedCaseInsensitiveContains(name)
+                }
         }
     }
 
@@ -588,7 +642,8 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         selectedAudio = option.name
     }
 
-    func selectEmbedded(_ option: TrackOption?) {
+    func selectEmbedded(_ option: TrackOption?, userInitiated: Bool = true) {
+        if userInitiated { subtitleChoiceMade = true }
         subtitleTask?.cancel()
         cues = []
         subtitleText = ""
@@ -605,26 +660,25 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         }
     }
 
-    func selectExternal(_ source: SubtitleSource) {
-        selectEmbedded(nil)
-        selectedSubtitle = source.id
+    func selectExternal(_ source: SubtitleSource, userInitiated: Bool = true) {
+        selectEmbedded(nil, userInitiated: userInitiated)
+        selectedSubtitle = source.url
         guard let url = URL(string: source.url), ["http", "https"].contains(url.scheme ?? "") else { return }
-        if backend == .vlc {
-            vlc.addPlaybackSlave(url, type: .subtitle, enforce: true)
-            return
-        }
         subtitleTask = Task {
             do {
                 let (data, response) = try await AddonClient.session.data(from: url)
                 guard (response as? HTTPURLResponse)?.statusCode == 200, data.count < 5_000_000,
-                      let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else {
+                      let text = SubtitleParser.decode(data) else {
                     throw AddonError.unavailable
                 }
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, selectedSubtitle == source.url else { return }
                 cues = SubtitleParser.parse(text)
-                if cues.isEmpty { error = "Legendas inválidas. Escolhe um ficheiro SRT ou WebVTT." }
+                if cues.isEmpty { selectedSubtitle = "off"; playbackLog.info("Subtitle had no readable cues") }
             } catch {
-                if !Task.isCancelled { self.error = "Não foi possível carregar as legendas." }
+                if !Task.isCancelled, selectedSubtitle == source.url {
+                    selectedSubtitle = "off"
+                    playbackLog.info("Subtitle request failed")
+                }
             }
         }
     }
@@ -693,6 +747,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         guard current.isFinite else { return }
         markPlaybackProgress(at: current)
         position = current
+        subtitleText = cues.last { $0.start <= current && $0.end >= current }?.text ?? ""
         if known.isFinite, known > 0 { duration = known }
         let tick = Int(current)
         if tick != previousTick { previousTick = tick; onTick?(position, duration) }
@@ -715,6 +770,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         fallbackTask?.cancel()
         fallbackTask = nil
         fallbackPending = false
+        subtitleCatalogTask?.cancel()
         stopPlayback(keepSourceList: false)
         onTick?(position, duration)
         if let observer { player.removeTimeObserver(observer); self.observer = nil }
@@ -735,6 +791,9 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         pendingNativeSeek = nil
         frameObservation?.invalidate(); frameObservation = nil
         loadTask?.cancel(); subtitleTask?.cancel()
+        cues = []; subtitleText = ""
+        subtitleBackendReady = false
+        audioGroup = nil; subtitleGroup = nil
         status?.invalidate(); status = nil
         if backend == .vlc { vlc.stop() } else { player.pause() }
         player.replaceCurrentItem(with: nil)
