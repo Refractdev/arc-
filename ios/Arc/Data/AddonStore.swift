@@ -26,6 +26,8 @@ final class AddonStore: ObservableObject {
     @Published var unavailableURLs: [String] = []
     private var context: ModelContext?
     private var didLoad = false
+    private var retryTask: Task<Void, Never>?
+    private var retryDelay = 10
     private var streamCache: [String: (date: Date, items: [StreamSource])] = [:]
     private var railGeneration = 0
     private var streamTasks: [String: Task<[StreamSource], Never>] = [:]
@@ -46,26 +48,73 @@ final class AddonStore: ObservableObject {
             }
             UserDefaults.standard.set(true, forKey: "arc.addons.seeded")
             publish(records: records, manifests: [:])
-            let urls = records.compactMap { URL(string: $0.transportURL) }
-            let results = await withTaskGroup(of: (URL, AddonManifest?).self) { group in
-                for url in urls { group.addTask { (url, await Deadline.race(seconds: 6) { try? await AddonClient(transportURL: url).fetchManifest() }) } }
-                var result: [URL: AddonManifest] = [:]
-                for await (url, manifest) in group {
-                    result[url] = manifest
+            let targets: [(String, URL)] = records.compactMap { record in
+                guard record.isEnabled else { return nil }
+                let raw = record.transportURL == AddonRegistry.frostStream
+                    ? SecureStore.read("froststream.manifest") : record.transportURL
+                guard let url = URL(string: raw), url.host != nil else { return nil }
+                return (record.transportURL, url)
+            }
+            let log = playbackLog
+            var failed = false
+            await withTaskGroup(of: (String, AddonManifest?).self) { group in
+                for (id, url) in targets {
+                    group.addTask {
+                        let manifest = await Deadline.race(seconds: 9) {
+                            await Self.measure(url, operation: "manifest", log: log, count: { $0.resources.count }) {
+                                try await AddonClient(transportURL: url).fetchManifest()
+                            }
+                        }
+                        if manifest == nil { log.info("manifest incomplete: \(url.host ?? "", privacy: .public)") }
+                        return (id, manifest)
+                    }
                 }
-                return result
+                for await (id, manifest) in group {
+                    guard let manifest else { failed = true; continue }
+                    // Re-read records so a toggle/removal while refreshing is respected.
+                    let current = (try? context.fetch(FetchDescriptor<AddonRecord>(sortBy: [SortDescriptor(\.addedAt)]))) ?? []
+                    guard let record = current.first(where: { $0.transportURL == id }),
+                          let data = try? JSONEncoder().encode(manifest) else { continue }
+                    record.manifestData = data
+                    publish(records: current, manifests: [:])
+                }
             }
-            for record in records {
-                guard let url = URL(string: record.transportURL), let manifest = results[url], let data = try? JSONEncoder().encode(manifest) else { continue }
-                record.manifestData = data
-            }
-            publish(records: records, manifests: results.compactMapValues { $0 })
             try context.save()
-            let failed = urls.filter { results[$0] == nil }
-            unavailableURLs = records.filter { record in !addons.contains { $0.id == record.transportURL } }.map(\.transportURL)
-            if !failed.isEmpty { lastError = "\(failed.count) addon(s) indisponíveis. Os restantes continuam disponíveis." }
+            unavailableURLs = targets.map { $0.0 }.filter { id in !addons.contains { $0.id == id } }
             await loadRails()
+            if failed { scheduleManifestRetry() } else { retryDelay = 10 }
         } catch { lastError = error.localizedDescription }
+    }
+
+    private func scheduleManifestRetry() {
+        guard retryTask == nil else { return }
+        let delay = retryDelay
+        retryDelay = min(delay * 2, 300)
+        retryTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard let self, !Task.isCancelled else { return }
+            self.retryTask = nil
+            await self.load()
+        }
+    }
+
+    nonisolated private static func measure<T>(
+        _ url: URL, operation name: String, log: Logger,
+        count: (T) -> Int, request: () async throws -> T
+    ) async -> T? {
+        let host = url.host ?? "unknown"
+        let start = Date()
+        do {
+            let value = try await request()
+            log.info("\(host, privacy: .public) \(name, privacy: .public) OK count=\(count(value), privacy: .public) seconds=\(Date().timeIntervalSince(start), privacy: .public)")
+            return value
+        } catch {
+            let status: String
+            if case AddonError.badStatus(let code) = error { status = "HTTP \(code)" }
+            else { status = String(reflecting: type(of: error)) + ":" + String((error as NSError).code) }
+            log.info("\(host, privacy: .public) \(name, privacy: .public) failed \(status, privacy: .public) count=0 seconds=\(Date().timeIntervalSince(start), privacy: .public)")
+            return nil
+        }
     }
     private func publish(records: [AddonRecord], manifests: [URL: AddonManifest]) {
         addons = records.compactMap { record in
@@ -150,6 +199,17 @@ final class AddonStore: ObservableObject {
     func addons(withResource resource: String) -> [LoadedAddon] {
         addons.filter { $0.enabled && $0.manifest.resources.contains { $0.name == resource } }
     }
+    func resourceID(_ resource: String, type: String, candidates: [String], for addon: LoadedAddon) -> String? {
+        candidates.first { id in
+            addon.manifest.resources.contains { entry in
+                guard entry.name == resource else { return false }
+                let types = entry.types ?? addon.manifest.types
+                let prefixes = entry.idPrefixes ?? addon.manifest.idPrefixes
+                return (types.isEmpty || types.contains(type)) &&
+                    (prefixes?.isEmpty != false || prefixes?.contains(where: { id.hasPrefix($0) }) == true)
+            }
+        }
+    }
     func detail(_ item: MetaPreview) async -> MetaPreview {
         await withTaskGroup(of: MetaPreview?.self) { group in
             for addon in addons(withResource: "meta") {
@@ -175,17 +235,16 @@ final class AddonStore: ObservableObject {
         reload: Bool = false,
         onUpdate: (@MainActor ([StreamSource]) -> Void)? = nil
     ) async -> [StreamSource] {
-        let providers = addons(withResource: "stream").filter { addon in
-            addon.manifest.resources.contains { resource in
-                guard resource.name == "stream" else { return false }
-                let types = resource.types ?? addon.manifest.types
-                let prefixes = resource.types != nil || resource.idPrefixes != nil
-                    ? resource.idPrefixes : addon.manifest.idPrefixes
-                return (types.isEmpty || types.contains(item.type)) &&
-                    (prefixes?.contains(where: { videoID.hasPrefix($0) }) ?? true)
+        let canonical = videoID.hasPrefix("cotonet:tt") ? String(videoID.dropFirst("cotonet:".count)) : videoID
+        let log = playbackLog
+        let providers: [(LoadedAddon, String)] = addons(withResource: "stream").compactMap { addon in
+            guard let id = resourceID("stream", type: item.type, candidates: [videoID, canonical], for: addon) else {
+                log.info("\(addon.transportURL.host ?? "", privacy: .public) stream skipped: unsupported type or ID")
+                return nil
             }
+            return (addon, id)
         }
-        let signature = providers.map { $0.transportURL.absoluteString }.sorted().joined(separator: "|")
+        let signature = providers.map { $0.0.transportURL.absoluteString }.sorted().joined(separator: "|")
         let cacheKey = "\(item.type):\(videoID)|\(signature)"
         let key = reload ? cacheKey + "|retry" : cacheKey
         streamCache = streamCache.filter { Date().timeIntervalSince($0.value.date) < 120 }
@@ -217,26 +276,21 @@ final class AddonStore: ObservableObject {
         return result
     }
 
-    private func resolveStreams(_ item: MetaPreview, videoID: String, key: String, providers: [LoadedAddon], reload: Bool) async -> [StreamSource] {
+    private func resolveStreams(_ item: MetaPreview, videoID: String, key: String, providers: [(LoadedAddon, String)], reload: Bool) async -> [StreamSource] {
         let log = playbackLog
         let result = await withTaskGroup(of: [StreamSource].self) { group in
-            for addon in providers {
+            for (addon, id) in providers {
                 group.addTask {
                     let started = Date()
-                    let sources: [StreamSource] = await Deadline.race(seconds: 5) {
-                        do {
-                            let streams = try await addon.client.streams(type: item.type, id: videoID, reload: reload)
-                            log.info("Addon responded: \(streams.count, privacy: .public) sources in \(Date().timeIntervalSince(started), privacy: .public)s")
-                            return streams
-                        } catch AddonError.badStatus(let status) {
-                            log.info("Addon HTTP status: \(status, privacy: .public)")
-                            return nil
-                        } catch {
-                            log.info("Addon request failed or was cancelled")
-                            return nil
+                    let sources = await Deadline.race(seconds: 8) {
+                        await Self.measure(addon.transportURL, operation: "stream", log: log, count: { $0.count }) {
+                            try await addon.client.streams(type: item.type, id: id, reload: reload)
                         }
-                    } ?? []
-                    return sources.map { var s = $0; s.addonName = addon.manifest.name; return s }
+                    }
+                    if sources == nil {
+                        log.info("\(addon.transportURL.host ?? "", privacy: .public) stream incomplete count=0 seconds=\(Date().timeIntervalSince(started), privacy: .public)")
+                    }
+                    return (sources ?? []).map { var s = $0; s.addonName = addon.manifest.name; return s }
                 }
             }
             var collected: [StreamSource] = []

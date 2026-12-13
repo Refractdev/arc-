@@ -9,6 +9,8 @@ enum AddonRegistry {
     static let vidKing = "https://stemio.mrzed0.com/manifest.json"
     static let streamingCatalogs = "https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club/manifest.json"
     static let openSubtitles = "https://opensubtitles-v3.strem.io/manifest.json"
+    static let streamingCatalogsPlus = "https://scplus.duckdns.org/manifest.json"
+    static let kydra = "https://kydra-web-addon-242i.onrender.com/manifest.json"
 
     /// Mirrors the web defaults, with Cotonet added as a first-class addon.
     static let defaultURLs: [URL] = [
@@ -19,5 +21,7 @@ enum AddonRegistry {
         vidKing,
         streamingCatalogs,
         openSubtitles,
+        streamingCatalogsPlus,
+        kydra,
     ].compactMap(URL.init(string:))
 }

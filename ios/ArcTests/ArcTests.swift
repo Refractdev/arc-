@@ -12,7 +12,7 @@ final class ArcTests: XCTestCase {
     }
     func testAddonSearchEscapesPathDelimiters() throws {
         let client = AddonClient(transportURL: try AddonClient.normalizedURL("stremio://example.com/config/manifest.json"))
-        let url = client.resourceURL(["catalog", "movie", "top"], extra: ["search": "A&B / C?=D"])
+        let url = try client.resourceURL(["catalog", "movie", "top"], extra: ["search": "A&B / C?=D"])
         XCTAssertTrue(url.absoluteString.contains("A%26B%20%2F%20C%3F%3DD"))
         XCTAssertTrue(url.absoluteString.hasPrefix("https://example.com/config/catalog/movie/top/"))
         XCTAssertThrowsError(try AddonClient.normalizedURL("javascript:alert(1)"))

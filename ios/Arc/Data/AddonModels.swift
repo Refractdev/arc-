@@ -22,6 +22,11 @@ struct ResourceEntry: Codable, Hashable {
     }
 }
 
+private struct DecodableRow<Value: Decodable>: Decodable {
+    let value: Value?
+    init(from decoder: Decoder) throws { value = try? Value(from: decoder) }
+}
+
 struct AddonManifest: Codable, Identifiable {
     let id: String
     let name: String
@@ -38,9 +43,9 @@ struct AddonManifest: Codable, Identifiable {
         id = try c.decode(String.self, forKey: .id); name = try c.decode(String.self, forKey: .name)
         version = (try? c.decode(String.self, forKey: .version)) ?? ""
         description = try? c.decode(String.self, forKey: .description); logo = try? c.decode(String.self, forKey: .logo)
-        resources = (try? c.decode([ResourceEntry].self, forKey: .resources)) ?? []
+        resources = (try? c.decode([DecodableRow<ResourceEntry>].self, forKey: .resources).compactMap(\.value)) ?? []
         types = (try? c.decode([String].self, forKey: .types)) ?? []
-        catalogs = (try? c.decode([AddonCatalog].self, forKey: .catalogs)) ?? []
+        catalogs = (try? c.decode([DecodableRow<AddonCatalog>].self, forKey: .catalogs).compactMap(\.value)) ?? []
         idPrefixes = try? c.decode([String].self, forKey: .idPrefixes)
     }
 }
@@ -107,6 +112,12 @@ struct MetaPreview: Codable, Identifiable, Hashable {
     var videos: [Episode]?
     var trailers: [Trailer]?
     var key: String { "\(type):\(id)" }
+    var imdbID: String? {
+        let candidate = id.hasPrefix("cotonet:") ? String(id.dropFirst("cotonet:".count)) : id
+        guard candidate.hasPrefix("tt"), candidate.count > 2,
+              candidate.dropFirst(2).allSatisfy(\.isNumber) else { return nil }
+        return candidate
+    }
     var posterURL: URL? { poster.flatMap(URL.init(string:)) }
     /// Wide artwork only. Never a vertical poster, which would be cropped.
     var backdropURL: URL? { background.flatMap(URL.init(string:)) }
@@ -188,5 +199,22 @@ struct StreamSource: Codable, Identifiable, Hashable {
         return value
     }
 }
-struct StreamsResponse: Decodable { var streams: [StreamSource] }
-struct SubtitlesResponse: Decodable { var subtitles: [SubtitleSource] }
+struct StreamsResponse: Decodable {
+    var streams: [StreamSource]
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: Keys.self)
+        let rows = try container.decode([DecodableRow<StreamSource>].self, forKey: .streams)
+        streams = rows.compactMap(\.value)
+        if !rows.isEmpty && streams.isEmpty { throw AddonError.unavailable }
+    }
+    private enum Keys: String, CodingKey { case streams }
+}
+
+struct SubtitlesResponse: Decodable {
+    var subtitles: [SubtitleSource]
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: Keys.self)
+        subtitles = try container.decode([DecodableRow<SubtitleSource>].self, forKey: .subtitles).compactMap(\.value)
+    }
+    private enum Keys: String, CodingKey { case subtitles }
+}

@@ -115,7 +115,7 @@ enum StreamResolver {
         case other(String)
     }
 
-    static let providerOrder = ["cotonet", "fenix", "torrentio"]
+    static let providerOrder = ["cotonet", "fênix", "fenix", "kydra", "torrentio"]
 
     static func rank(_ sources: [StreamSource], preferences: Preferences) -> [StreamSource] {
         var seen = Set<SourceKey>()
