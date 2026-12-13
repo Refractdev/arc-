@@ -178,13 +178,6 @@ struct HomeFeed {
     }
 }
 
-private extension Array {
-    func uniqued<Key: Hashable>(by keyPath: KeyPath<Element, Key>) -> [Element] {
-        var seen = Set<Key>()
-        return filter { seen.insert($0[keyPath: keyPath]).inserted }
-    }
-}
-
 struct ContinueRail: View {
     @EnvironmentObject private var app: AppStore
     @EnvironmentObject private var addons: AddonStore

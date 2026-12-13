@@ -33,7 +33,6 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     @Published var selectedAudio = ""
     @Published var speed: Float = 1
     @Published var fill = false
-    @Published var switchingSource = false
     @Published var pipAvailable = false
     @Published var pipActive = false
     @Published var torrentPeers = 0
@@ -91,10 +90,10 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     override init() {
         super.init()
         vlc.delegate = self
-        observer = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { [weak self] time in
+        observer = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.backend == .native else { return }
-                self.tick(time)
+                self.tick(self.player.currentTime())
             }
         }
         playingObservation = player.observe(\.timeControlStatus, options: [.initial, .new]) { [weak self] player, _ in
@@ -318,7 +317,6 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         failed.removeAll()
         attempts = 0
         resolvingSources = true
-        switchingSource = false
         sources = []
         subtitleCatalogTask = Task { [weak self] in
             await self?.loadSubtitles(request: request, addons: addons, generation: generation)
@@ -354,7 +352,6 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         guard attempts < max(3, sources.count) else {
             if resolvingSources { loading = true; return }
             loading = false
-            switchingSource = false
             if sources.allSatisfy({ $0.playbackKind == .unavailable }) {
                 error = "Estas fontes não são reproduzíveis neste iPhone."
             } else {
@@ -368,7 +365,6 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
                 return
             }
             loading = false
-            switchingSource = false
             if sources.isEmpty {
                 error = "Nenhuma fonte disponível. Verifica os addons nas Definições."
             } else if !sources.contains(where: canPlay) {
@@ -391,7 +387,6 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         fallbackTask = Task { [weak self] in
             guard let self, !Task.isCancelled, self.requestGeneration == generation,
                   self.selectedSource.map(self.failed.contains) == true else { return }
-            self.switchingSource = true
             await self.playNext()
             guard !Task.isCancelled, self.requestGeneration == generation else { return }
             self.fallbackTask = nil
@@ -520,7 +515,6 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         } catch {
             guard !Task.isCancelled, attemptGeneration == attempt else { return }
             failed.insert(source.id)
-            switchingSource = true
             loading = true
             await playNext()
         }
@@ -582,7 +576,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
                         let seekID = UUID()
                         self.pendingNativeSeek = seekID
                         let target = CMTime(seconds: self.initialOffset, preferredTimescale: 600)
-                        await self.player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero)
+                        _ = await self.player.seek(to: target, toleranceBefore: CMTime(seconds: 0.25, preferredTimescale: 600), toleranceAfter: .zero)
                         guard self.pendingNativeSeek == seekID, item === self.player.currentItem,
                               self.selectedSource.map(self.failed.contains) != true else { return }
                         self.pendingNativeSeek = nil
@@ -605,11 +599,13 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
                     item.select(option, in: audioGroup)
                     selectedAudio = option.displayName
                 }
-                if !subtitleChoiceMade, selectedSubtitle == "off",
-                   let subtitleGroup, let preferred = preferences?.subtitleLanguage, preferred != "off",
-                   let option = subtitleGroup.options.first(where: { $0.locale?.language.languageCode?.identifier == preferred }) {
+                if let subtitleGroup {
+                    let preferred = preferences?.subtitleLanguage
+                    let option = !subtitleChoiceMade && selectedSubtitle == "off"
+                        ? subtitleGroup.options.first { $0.locale?.language.languageCode?.identifier == preferred && preferred != nil }
+                        : nil
                     item.select(option, in: subtitleGroup)
-                    selectedSubtitle = option.displayName
+                    if let option { selectedSubtitle = option.displayName }
                 }
             } catch { }
         }
@@ -652,6 +648,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
             selectedAudio = option.name
             break
         }
+        vlc.currentVideoSubTitleIndex = -1
         if !subtitleChoiceMade, selectedSubtitle == "off", preferredSubtitle != "off" {
             for option in subtitleOptions where option.name.subtitleLanguageCode == preferredSubtitle || option.name.localizedCaseInsensitiveContains(languageName(preferredSubtitle)) {
                 vlc.currentVideoSubTitleIndex = Int32(option.id)
@@ -678,7 +675,6 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         self.preferences = preferences
         failed.removeAll()
         attempts = 0
-        switchingSource = false
         error = nil
         selectTask?.cancel()
         selectSourceTask?.cancel()
@@ -821,14 +817,12 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         receivedPlaybackTime = true
         playbackLog.info("Playback clock advanced after \(Date().timeIntervalSince(self.startedAt), privacy: .public)s")
         loading = false
-        switchingSource = false
     }
 
     private func showPlayingVideo() {
         playbackStarted = true
         playing = true
         loading = false
-        switchingSource = false
     }
 
     func stop() {
