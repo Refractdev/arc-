@@ -51,16 +51,10 @@ const isPortugueseAudioTrack = (track: { label: string; language: string }) => {
   return /^(pt|por|pob)(-|$)/.test(language) || /portugu[eê]s|portuguese|brazilian portuguese/.test(label);
 };
 
-const sourceProviderPriority = (name: string) => {
-  const provider = name.toLowerCase();
-  if (provider.includes('froststream')) return 3;
-  if (provider.includes('fenixflix') || provider.includes('fenix')) return 2;
-  if (provider.includes('torrentio')) return 1;
-  return 0;
-};
-
 const prioritizePlaybackSources = (streams: StreamSource[]) =>
-  [...streams].sort((a, b) => sourceProviderPriority(b.addonName) - sourceProviderPriority(a.addonName));
+  streams.filter((stream, index) => streams.findIndex((other) =>
+    (other.infoHash || other.url) === (stream.infoHash || stream.url)
+  ) === index);
 
 export interface VideoPlayerProps {
   item: MediaItem;
@@ -342,15 +336,12 @@ export const PlayerShell: React.FC<VideoPlayerProps> = ({
       if (targetSeason) setEpisodeSeasonTab(targetSeason);
 
       const portugueseOnly = settings.interfaceLanguage === 'pt' || audioSourceMode === 'dubbed';
-      const fenixFlix = addons.find((addon) => addon.id === 'com.fenixflix')
-        || DEFAULT_ADDONS.find((addon) => addon.id === 'com.fenixflix');
-      const frostStream = addons.find((addon) => addon.id === 'com.froststream')
-        || DEFAULT_ADDONS.find((addon) => addon.id === 'com.froststream');
+      const fenixFlix = addons.find((addon) => addon.id === 'com.fenixflix' && addon.enabled);
+      const frostStream = addons.find((addon) => addon.id === 'com.froststream' && addon.enabled);
       const torrentio = addons.filter((addon) => addon.enabled && addon.id.toLowerCase().includes('torrentio'));
       const streamAddons = portugueseOnly
         ? [frostStream, fenixFlix, ...torrentio]
             .filter((addon): addon is NonNullable<typeof addon> => Boolean(addon))
-            .map((addon) => ({ ...addon, enabled: true }))
         : addons;
       const subtitlesPromise = fetchSubtitles(
         hydrated.imdbId || hydrated.id,

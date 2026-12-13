@@ -83,6 +83,17 @@ export const DEFAULT_ADDONS: AddonManifest[] = [
     isOfficial: false,
   },
   {
+    id: 'com.cotonet',
+    name: 'Cotonet',
+    version: '1.0.0',
+    description: 'Fonte de filmes e séries.',
+    transportUrl: 'https://cotonetnet-cotonet.hf.space/manifest.json',
+    resources: ['stream'],
+    types: ['movie', 'series'],
+    catalogs: [],
+    enabled: true,
+  },
+  {
     id: 'com.fenixflix',
     name: 'FenixFlix',
     version: '1.3.3',
@@ -327,6 +338,10 @@ export async function getAddons(): Promise<AddonManifest[]> {
               await saveAddon(fenixFlix);
               addons.push(fenixFlix);
             }
+          }
+          if (!addons.some((a) => a.id === 'com.cotonet')) {
+            const cotonet = DEFAULT_ADDONS.find((a) => a.id === 'com.cotonet');
+            if (cotonet) { await saveAddon(cotonet); addons.push(cotonet); }
           }
           const hasVidKing = addons.some((a) => a.id === 'org.mrzed0.streaming');
           if (!hasVidKing) {

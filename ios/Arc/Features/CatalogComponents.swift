@@ -79,7 +79,7 @@ struct HeroPager: View {
                 .scrollTargetBehavior(.paging)
                 .scrollPosition(id: $position)
             }
-            .frame(height: 500)
+            .frame(height: 520)
 
             HStack(spacing: 7) {
                 ForEach(Array(items.prefix(5).enumerated()), id: \.element.key) { index, item in
@@ -104,15 +104,13 @@ private struct HeroPage: View {
     let item: MetaPreview
     let size: CGSize
 
-    private var hasBackdrop: Bool { item.backdropURL != nil }
-
     var body: some View {
         ZStack(alignment: .bottomLeading) {
             Group {
-                if let backdrop = item.backdropURL {
-                    AsyncPoster(url: backdrop, width: 2000)
-                } else if let poster = item.posterURL {
-                    AsyncPoster(url: poster, blurredFill: true, width: 2000)
+                if let poster = item.posterURL {
+                    AsyncPoster(url: poster, blurredFill: true, width: 1200)
+                } else if let backdrop = item.backdropURL {
+                    AsyncPoster(url: backdrop, contentMode: .fit, width: 1200)
                 } else {
                     LinearGradient(colors: [Theme.elevated, .black], startPoint: .top, endPoint: .bottom)
                 }
@@ -142,7 +140,7 @@ private struct HeroPage: View {
             VStack(alignment: .leading, spacing: 12) {
                 Spacer(minLength: 0)
 
-                AsyncLogo(url: item.logoURL, fallback: item.name, height: 58)
+                AsyncLogo(url: item.logoURL, fallback: item.name, height: 46)
                     .frame(maxWidth: size.width * 0.78, alignment: .leading)
 
                 HStack(spacing: 8) {
@@ -161,8 +159,8 @@ private struct HeroPage: View {
                     Button { app.startPlayback(PlaybackRequest(media: item)) } label: {
                         Label("Reproduzir", systemImage: "play.fill")
                             .font(.subheadline.weight(.semibold))
-                            .padding(.horizontal, 22)
-                            .padding(.vertical, 12)
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 8)
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(.white)
@@ -172,9 +170,10 @@ private struct HeroPage: View {
                     Button { app.selectedTitle = item } label: {
                         Image(systemName: "info")
                             .font(.subheadline.weight(.semibold))
-                            .frame(width: 44, height: 44)
+                            .frame(width: 40, height: 40)
                     }
-                    .buttonStyle(.glass)
+                    .buttonStyle(.plain)
+                    .background(Theme.elevated, in: Circle())
                     .buttonBorderShape(.circle)
                     .accessibilityLabel("Detalhes de \(item.name)")
                 }

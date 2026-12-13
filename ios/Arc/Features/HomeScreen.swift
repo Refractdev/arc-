@@ -19,8 +19,11 @@ struct HomeScreen: View {
 
                 ContinueRail()
 
-                if !feed.topTen.isEmpty {
-                    TopTenRail(items: feed.topTen)
+                if !feed.topMovies.isEmpty {
+                    TopTenRail(title: "Filmes mais bem avaliados", items: feed.topMovies)
+                }
+                if !feed.topSeries.isEmpty {
+                    TopTenRail(title: "Séries mais bem avaliadas", items: feed.topSeries)
                 }
 
                 UniverseRail()
@@ -33,7 +36,12 @@ struct HomeScreen: View {
                     }
                 }
 
-                ForEach(feed.rails) { CatalogRailView(rail: $0) }
+                ForEach(feed.collections.indices, id: \.self) { index in
+                    let collection = feed.collections[index]
+                    Rail(title: collection.title) {
+                        ForEach(collection.items, id: \.key) { item in MediaCard(item: item) }
+                    }
+                }
 
                 if addons.rails.isEmpty && !addons.isLoading {
                     ContentUnavailableView {
@@ -77,8 +85,9 @@ struct HomeScreen: View {
 /// a short, deduplicated list of catalogue rails.
 struct HomeFeed {
     var hero: [MetaPreview] = []
-    var topTen: [MetaPreview] = []
-    var rails: [CatalogRail] = []
+    var topMovies: [MetaPreview] = []
+    var topSeries: [MetaPreview] = []
+    var collections: [(title: String, items: [MetaPreview])] = []
     var becauseTitle: String?
     var because: [MetaPreview] = []
 
@@ -87,7 +96,7 @@ struct HomeFeed {
         var seen = Set<String>()
         let all = source.flatMap(\.items).filter { seen.insert($0.key).inserted }
 
-        let rich = all.filter { $0.backdropURL != nil }
+        let rich = all.filter { $0.posterURL != nil }
         let ranked = (rich.isEmpty ? all : rich).sorted { lhs, rhs in
             let l = (lhs.logo != nil ? 2 : 0) + (lhs.imdbRating.flatMap(Double.init).map { Int($0) } ?? 0)
             let r = (rhs.logo != nil ? 2 : 0) + (rhs.imdbRating.flatMap(Double.init).map { Int($0) } ?? 0)
@@ -101,22 +110,20 @@ struct HomeFeed {
         }
         hero = heroes
 
-        topTen = all
+        let rated = all.filter { ($0.imdbRating.flatMap(Double.init) ?? 0) > 0 }
             .sorted { ($0.imdbRating.flatMap(Double.init) ?? 0) > ($1.imdbRating.flatMap(Double.init) ?? 0) }
-            .prefix(10)
-            .map { $0 }
+        topMovies = Array(rated.filter { !$0.isSeries }.prefix(10))
+        topSeries = Array(rated.filter(\.isSeries).prefix(10))
 
-        var used = Set(all.prefix(6).map(\.key))
-        rails = source
-            .filter { $0.items.count >= 5 }
-            .map { rail in
-                var copy = rail
-                copy.items = rail.items.filter { used.insert($0.key).inserted }
-                return copy
-            }
-            .filter { $0.items.count >= 4 }
-            .prefix(6)
-            .map { $0 }
+        let movies = all.filter { !$0.isSeries && $0.posterURL != nil }
+        let series = all.filter { $0.isSeries && $0.posterURL != nil }
+        if !movies.isEmpty { collections.append(("Filmes", Array(movies.prefix(20)))) }
+        if !series.isEmpty { collections.append(("Séries", Array(series.prefix(20)))) }
+        for genre in ["Action", "Drama", "Comedy", "Sci-Fi", "Thriller", "Animation"] {
+            let items = all.filter { $0.posterURL != nil && ($0.genres ?? []).contains { $0.localizedCaseInsensitiveCompare(genre) == .orderedSame } }
+            if items.count >= 4 { collections.append((genre, Array(items.prefix(20)))) }
+        }
+        let used = Set(hero.map(\.key))
 
         let last = app.progress.first ?? app.history.map {
             ProgressEntry(key: $0.key, mediaId: $0.mediaId, type: $0.type, name: $0.name, position: 0, duration: 0)
@@ -155,15 +162,16 @@ struct ContinueRail: View {
 }
 
 struct TopTenRail: View {
+    let title: String
     let items: [MetaPreview]
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SectionHeader(title: "Top 10 hoje")
+            SectionHeader(title: title)
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .bottom, spacing: 10) {
                     ForEach(Array(items.enumerated()), id: \.element.key) { index, item in
                         Button { app.presentTitle(item, source: UUID()) } label: {
-                            TopTenCard(rank: index + 1, title: item.name, posterURL: item.posterURL, width: 138)
+                            TopTenCard(rank: index + 1, title: item.name, genre: item.genres?.first, posterURL: item.posterURL, width: 138)
                         }
                         .buttonStyle(.pressableCard)
                     }

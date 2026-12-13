@@ -215,7 +215,10 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
                    let hash = source.infoHash {
                     url = server.appendingPathComponent(hash).appendingPathComponent(String(source.fileIdx ?? 0))
                 } else {
-                    url = try await TorrentStreamer.shared.stream(for: source)
+                    guard let prepared = await Deadline.race(seconds: 12, { try? await TorrentStreamer.shared.stream(for: source) }) else {
+                        throw TorrentError.metadata
+                    }
+                    url = prepared
                 }
             case .unavailable:
                 throw TorrentError.invalidHash

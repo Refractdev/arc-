@@ -1150,6 +1150,13 @@ export async function resolveStreams(
   });
 
   const rankStreams = (streams: StreamSource[]) => {
+    const seen = new Set<string>();
+    const unique = streams.filter((stream) => {
+      const key = stream.infoHash?.toLowerCase() || stream.url;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
     const preferred = settings?.defaultQuality || '1080p';
     const qualityRank = (quality: string) => {
       if (quality === '4K') return 4;
@@ -1159,8 +1166,8 @@ export async function resolveStreams(
       return 0;
     };
     const ranked = [
-      ...streams.filter((stream) => !stream.infoHash),
-      ...streams.filter((stream) => stream.infoHash).slice(0, 15),
+      ...unique.filter((stream) => !stream.infoHash),
+      ...unique.filter((stream) => stream.infoHash).slice(0, 15),
     ];
     ranked.sort((a, b) => {
       if (preferred === 'Auto') {

@@ -123,19 +123,12 @@ struct LandscapeCard: View {
 struct TopTenCard: View {
     let rank: Int
     let title: String
+    var genre: String? = nil
     var posterURL: URL? = nil
     var width: CGFloat = 150
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: -18) {
-            Text("\(rank)")
-                .font(.system(size: 92, weight: .heavy))
-                .foregroundStyle(
-                    LinearGradient(colors: [.white, .white.opacity(0.5)], startPoint: .top, endPoint: .bottom)
-                )
-                .shadow(color: .black.opacity(0.85), radius: 2)
-                .frame(width: 62, height: 108, alignment: .bottomTrailing)
-
+        ZStack(alignment: .topLeading) {
             AsyncPoster(url: posterURL, width: width * 3)
                 .aspectRatio(2 / 3, contentMode: .fit)
                 .frame(width: width, height: width * 1.5)
@@ -145,8 +138,23 @@ struct TopTenCard: View {
                         .stroke(Color.white.opacity(0.08), lineWidth: 1)
                 )
                 .shadow(color: .black.opacity(0.5), radius: 14, y: 8)
+            LinearGradient(colors: [.black.opacity(0.42), .clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.radiusMedium))
+            Text("\(rank)")
+                .font(.system(size: 44, weight: .heavy, design: .rounded))
+                .foregroundStyle(.white)
+                .shadow(color: .black, radius: 3)
+                .padding(8)
+            if let genre {
+                Text(genre)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    .padding(.bottom, 10)
+            }
         }
-        .frame(height: width * 1.5, alignment: .bottomLeading)
+        .frame(width: width, height: width * 1.5)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Número \(rank), \(title)")
     }

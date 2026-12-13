@@ -64,7 +64,7 @@ struct PlayerScreen: View {
                     VStack(spacing: 0) {
                         topBar
                         Spacer(minLength: 8)
-                        HStack(spacing: 26) {
+                        HStack(spacing: 38) {
                             playerButton("gobackward.10", label: "Recuar 10 segundos") { engine.seek(engine.position - 10) }
                             playerButton(engine.playing ? "pause.fill" : "play.fill", label: engine.playing ? "Pausar" : "Reproduzir", emphasized: true) { engine.toggle() }
                             playerButton("goforward.10", label: "Avançar 10 segundos") { engine.seek(engine.position + 10) }
@@ -78,7 +78,7 @@ struct PlayerScreen: View {
                                 scrubbing = editing
                                 if !editing { engine.seek(scrub); scheduleHide() }
                             }
-                            .tint(Theme.accent)
+                            .tint(.white)
                             .accessibilityLabel("Posição do vídeo")
 
                             HStack {
@@ -97,8 +97,8 @@ struct PlayerScreen: View {
 
                             quickActions
                         }
-                        .padding(16)
-                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .padding(.horizontal, 4)
+                        .padding(.bottom, 8)
                     }
                     .padding(.horizontal, geometry.size.width < 375 ? 12 : 20)
                     .padding(.vertical, 12)
@@ -147,7 +147,7 @@ struct PlayerScreen: View {
         HStack(spacing: 10) {
             Button("Fechar", systemImage: "chevron.down") { dismiss() }
                 .labelStyle(.iconOnly)
-                .buttonStyle(.glass)
+                .buttonStyle(.plain)
                 .buttonBorderShape(.circle)
             Text(active.media.name)
                 .font(.headline)
@@ -157,7 +157,7 @@ struct PlayerScreen: View {
             AirPlayButton().frame(width: 44, height: 44).accessibilityLabel("AirPlay")
             Button(engine.fill ? "Ajustar ao ecrã" : "Preencher o ecrã", systemImage: engine.fill ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") { engine.fill.toggle() }
                 .labelStyle(.iconOnly)
-                .buttonStyle(.glass)
+                .buttonStyle(.plain)
                 .buttonBorderShape(.circle)
         }
     }
@@ -169,6 +169,7 @@ struct PlayerScreen: View {
                 quickAction("Episódios", "rectangle.stack") { panel = .episodes }
             }
             quickAction("Velocidade", "speedometer") { panel = .speed }
+            quickAction("Fontes", "line.3.horizontal.decrease") { panel = .sources }
             if engine.pipAvailable && engine.backend == .native {
                 quickAction("PiP", "pip.enter") { engine.pip?.startPictureInPicture() }
             }
@@ -187,8 +188,7 @@ struct PlayerScreen: View {
             .padding(.vertical, 6)
         }
         .buttonStyle(.plain)
-        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .contentShape(Rectangle())
     }
 
     private func gestureZone(forward: Bool) -> some View {
@@ -213,8 +213,8 @@ struct PlayerScreen: View {
         Button { action(); scheduleHide() } label: {
             Image(systemName: icon)
                 .font(.system(size: emphasized ? 25 : 20, weight: .semibold))
-                .frame(width: emphasized ? 60 : 48, height: emphasized ? 60 : 48)
-                .background(emphasized ? Theme.accent.opacity(0.9) : .white.opacity(0.14), in: Circle())
+                .frame(width: emphasized ? 52 : 44, height: 52)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .foregroundStyle(.white)
@@ -316,7 +316,12 @@ struct PlayerScreen: View {
     }
 
     private func prepare() async {
-        let detailed = await Deadline.race(seconds: 3) { await addons.detail(active.media) } ?? active.media
+        let detailed: MetaPreview
+        if active.media.isSeries && request.episode == nil {
+            detailed = await Deadline.race(seconds: 3) { await addons.detail(active.media) } ?? active.media
+        } else {
+            detailed = active.media
+        }
         resolvedMedia = detailed
         if current == nil, request.episode == nil, let videos = detailed.videos, !videos.isEmpty {
             let resume = app.progress.first { $0.mediaId == detailed.id && $0.fraction < 0.95 }

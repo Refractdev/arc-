@@ -5,8 +5,8 @@ enum Theme {
     static let surface = Color(hex: 0x0E0E10)
     static let elevated = Color(hex: 0x17171A)
 
-    static let accent = Color(hex: 0x69C7D8)
-    static let logoBlue = Color(hex: 0x5B8DFF)
+    static let accent = Color(hex: 0xD93943)
+    static let logoBlue = Color.white
 
     static let textPrimary = Color.white
     static let textSecondary = Color.white.opacity(0.62)

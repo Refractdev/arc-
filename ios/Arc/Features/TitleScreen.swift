@@ -97,6 +97,7 @@ struct TitleScreen: View {
             }
         }
         .task(id: media.key) {
+            addons.prewarm(media, videoID: media.id)
             detail = await addons.detail(media)
             season = seasons.first ?? 1
             let first = (self.item.videos ?? [])
@@ -111,16 +112,7 @@ struct TitleScreen: View {
         if let trailerID {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Trailer").font(.title3.bold())
-                if trailer == trailerID {
-                    TrailerWebView(videoID: trailerID).frame(height: 220).clipShape(RoundedRectangle(cornerRadius: 16))
-                } else {
-                    Button { trailer = trailerID } label: {
-                        ZStack {
-                            AsyncPoster(url: item.backdropURL, width: 1200).frame(height: 160).clipped()
-                            Label("Reproduzir trailer", systemImage: "play.fill").font(.headline).padding(.horizontal, 16).padding(.vertical, 10).background(.regularMaterial, in: Capsule())
-                        }.clipShape(RoundedRectangle(cornerRadius: 16))
-                    }.buttonStyle(.plain)
-                }
+                TrailerWebView(videoID: trailerID).frame(height: 220).clipShape(RoundedRectangle(cornerRadius: 16))
             }
         }
     }
@@ -128,17 +120,15 @@ struct TitleScreen: View {
     private var hero: some View {
         ZStack(alignment: .bottomLeading) {
             Group {
-                if let backdrop = item.backdropURL {
-                    AsyncPoster(url: backdrop, width: 2000)
-                        .scaleEffect(drift && !reduceMotion ? 1.06 : 1)
-                } else if let poster = item.posterURL {
-                    AsyncPoster(url: poster, blurredFill: true, width: 2000)
-                        .scaleEffect(drift && !reduceMotion ? 1.05 : 1)
+                if let poster = item.posterURL {
+                    AsyncPoster(url: poster, blurredFill: true, width: 1200)
+                } else if let backdrop = item.backdropURL {
+                    AsyncPoster(url: backdrop, contentMode: .fit, width: 1200)
                 } else {
                     LinearGradient(colors: [Theme.elevated, .black], startPoint: .top, endPoint: .bottom)
                 }
             }
-            .frame(height: 430)
+            .frame(height: 500)
             .clipped()
 
             LinearGradient(
@@ -166,9 +156,9 @@ struct TitleScreen: View {
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 18)
-            .frame(height: 430, alignment: .bottomLeading)
+            .frame(height: 500, alignment: .bottomLeading)
         }
-        .frame(height: 430)
+        .frame(height: 500)
         .onAppear {
             guard !reduceMotion else { return }
             withAnimation(.easeInOut(duration: 18).repeatForever(autoreverses: true)) { drift = true }
@@ -176,34 +166,27 @@ struct TitleScreen: View {
     }
 
     private var actions: some View {
-        VStack(spacing: 14) {
+        HStack(spacing: 12) {
             Button { play() } label: {
                 Label(playLabel, systemImage: "play.fill")
                     .font(.headline)
-                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, 34)
                     .padding(.vertical, 6)
             }
             .buttonStyle(.borderedProminent)
             .tint(.white)
             .foregroundStyle(.black)
             .buttonBorderShape(.capsule)
-            .controlSize(.large)
+            .controlSize(.regular)
 
-            HStack(spacing: 22) {
-                actionButton(app.isSaved(item) ? "Guardado" : "Guardar", app.isSaved(item) ? "checkmark" : "plus") { app.toggleSave(item) }
-                actionButton("Sala", "person.2") {
-                    app.roomTitle = item
-                    app.selection = .cinema
-                    dismiss()
-                }
-                ShareLink(item: item.shareURL) {
-                    VStack(spacing: 6) {
-                        Image(systemName: "square.and.arrow.up").font(.title3)
-                        Text("Partilhar").font(.caption2)
-                    }
-                    .foregroundStyle(.white)
-                }
+            Button { app.toggleSave(item) } label: {
+                Image(systemName: app.isSaved(item) ? "checkmark" : "plus")
+                    .font(.title3.weight(.semibold))
+                    .frame(width: 44, height: 44)
+                    .background(Theme.elevated, in: Circle())
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel(app.isSaved(item) ? "Remover da lista" : "Adicionar à lista")
         }
     }
 
