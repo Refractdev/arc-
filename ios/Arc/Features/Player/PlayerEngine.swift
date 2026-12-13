@@ -42,7 +42,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     var pip: AVPictureInPictureController?
     var canRequestPiP: Bool {
         guard pip != nil, AVPictureInPictureController.isPictureInPictureSupported() else { return false }
-        return backend == .native ? pipAvailable : vlcSurface != nil && duration > 0
+        return pipAvailable
     }
     var onTick: ((Double, Double) -> Void)?
     var onEnd: (() -> Void)?
@@ -151,7 +151,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         // system PiP window from occasional decoded VLC snapshots.
         surface.sampleLayer.opacity = 0.01
         installPiP(AVPictureInPictureController.ContentSource(sampleBufferDisplayLayer: surface.sampleLayer, playbackDelegate: self))
-        if pipRequested { startVLCFrameBridge() }
+        if playbackStarted { startVLCFrameBridge() }
     }
 
     func startPictureInPicture() {
@@ -180,7 +180,8 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         vlcPiPTask = Task { [weak self] in
             var captureFailures = 0
             while !Task.isCancelled {
-                guard let self, self.pipRequested, self.backend == .vlc,
+                guard let self, self.backend == .vlc else { return }
+                guard self.playbackStarted,
                       (self.vlc.state == .playing || self.vlc.state == .paused),
                       let surface = self.vlcSurface,
                       self.vlc.videoSize.width > 0, self.vlc.videoSize.height > 0 else {
@@ -198,28 +199,51 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
                     try? await Task.sleep(for: .milliseconds(10))
                 }
                 try? FileManager.default.removeItem(atPath: path)
-                if let image, let sample = Self.sampleBuffer(from: image) {
+                guard !Task.isCancelled, surface === self.vlcSurface else { return }
+                if let image, let sample = Self.sampleBuffer(from: self.captionedSnapshot(image)) {
                     captureFailures = 0
                     surface.sampleLayer.enqueue(sample)
                     if self.pip?.isPictureInPicturePossible == true {
                         self.pipAvailable = true
-                        if !self.pipStartSent {
+                        if self.pipRequested && !self.pipStartSent {
                             self.pipStartSent = true
                             self.pip?.startPictureInPicture()
                         }
                     }
                 } else {
                     captureFailures += 1
-                    if captureFailures >= 24 {
-                        self.error = "O VLC não conseguiu preparar o vídeo para PiP."
+                    if captureFailures >= 24 && self.pipRequested {
+                        self.playbackLog.info("Could not capture VLC frames for Picture in Picture")
                         self.pipRequested = false
-                        break
+                        self.pipStartSent = false
                     }
                 }
                 // Snapshot-based PiP is isolated to VLC playback, so AVPlayer
                 // streams retain their native zero-copy path.
-                try? await Task.sleep(for: .milliseconds(90))
+                try? await Task.sleep(for: .milliseconds(self.pipActive || self.pipRequested ? 90 : 650))
             }
+        }
+    }
+
+    private func captionedSnapshot(_ image: UIImage) -> UIImage {
+        guard (pipActive || pipRequested), !subtitleText.isEmpty else { return image }
+        let width = image.size.width
+        let height = image.size.height
+        let font = UIFont.systemFont(ofSize: height * 0.055, weight: .semibold)
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = .center
+        let text = NSAttributedString(string: subtitleText, attributes: [
+            .font: font, .paragraphStyle: paragraph,
+            .foregroundColor: preferences?.subtitleColor == "yellow" ? UIColor.yellow : UIColor.white,
+            .backgroundColor: UIColor.black.withAlphaComponent(0.72)
+        ])
+        let size = text.boundingRect(with: CGSize(width: width * 0.9, height: height),
+                                     options: .usesLineFragmentOrigin, context: nil)
+        return UIGraphicsImageRenderer(size: image.size).image { _ in
+            image.draw(at: .zero)
+            text.draw(with: CGRect(x: width * 0.05, y: max(0, height * 0.94 - ceil(size.height)),
+                                   width: width * 0.9, height: ceil(size.height)),
+                      options: .usesLineFragmentOrigin, context: nil)
         }
     }
 
@@ -864,6 +888,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
                     }
                 }
                 showPlayingVideo()
+                if vlcSurface != nil { startVLCFrameBridge() }
                 duration = Double(vlc.media?.length.intValue ?? 0) / 1000
             case .paused:
                 playing = false
@@ -893,12 +918,10 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     func pictureInPictureControllerDidStartPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) { pipActive = true }
     func pictureInPictureControllerDidStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
         pipActive = false; pipRequested = false; pipStartSent = false
-        vlcPiPTask?.cancel(); vlcPiPTask = nil
     }
     func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, failedToStartPictureInPictureWithError error: Error) {
         pipRequested = false; pipStartSent = false
-        vlcPiPTask?.cancel(); vlcPiPTask = nil
-        self.error = "Picture in Picture indisponível neste momento."
+        playbackLog.info("Picture in Picture could not start: \((error as NSError).code, privacy: .public)")
     }
     func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void) { completionHandler(true) }
 
