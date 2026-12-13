@@ -325,6 +325,9 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     }
 
     private func attemptFallback() {
+        if receivedPlaybackTime, position.isFinite, position > 0 {
+            initialOffset = position
+        }
         selectTask?.cancel()
         selectTask = Task { [weak self] in
             guard let self else { return }
@@ -743,6 +746,10 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
                 playing = state == .playing
                 loading = state == .buffering
                 if state == .playing {
+                    if initialOffset > 0 {
+                        vlc.time = VLCTime(int: Int32(min(initialOffset * 1000, Double(Int32.max))))
+                        initialOffset = 0
+                    }
                     loading = false
                     switchingSource = false
                     if audioOptions.isEmpty, let preferences {
