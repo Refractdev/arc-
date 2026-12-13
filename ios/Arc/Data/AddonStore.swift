@@ -332,16 +332,15 @@ enum Deadline {
     /// Returns the first value produced within `seconds`, or nil. Keeps a slow
     /// provider from blocking a catalogue or a stream list.
     static func race<T: Sendable>(seconds: Double, _ operation: @escaping @Sendable () async -> T?) async -> T? {
-        await withTaskGroup(of: T?.self) { group in
-            group.addTask { await operation() }
-            group.addTask {
-                try? await Task.sleep(for: .seconds(seconds))
-                return nil
-            }
-            let first = await group.next() ?? nil
-            group.cancelAll()
-            return first
+        let (results, completion) = AsyncStream<T?>.makeStream(bufferingPolicy: .bufferingOldest(1))
+        let work = Task { completion.yield(await operation()); completion.finish() }
+        let timer = Task {
+            do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
+            completion.finish()
         }
+        defer { work.cancel(); timer.cancel(); completion.finish() }
+        var iterator = results.makeAsyncIterator()
+        return await iterator.next() ?? nil
     }
 }
 

@@ -192,12 +192,16 @@ private extension Array {
 
 struct ContinueRail: View {
     @EnvironmentObject private var app: AppStore
+    @EnvironmentObject private var addons: AddonStore
     var body: some View {
         let entries = app.progress.filter { $0.fraction < 0.95 && $0.position > 0 }
         if !entries.isEmpty {
             Rail(title: "Continuar a ver", actionTitle: "Ver tudo", action: { app.selection = .library }) {
                 ForEach(entries.prefix(12)) { entry in
-                    Button { app.selectedTitle = entry.media } label: {
+                    Button {
+                        if let request = entry.playbackRequest { app.startPlayback(request) }
+                        else { app.presentTitle(entry.media, source: UUID()) }
+                    } label: {
                         LandscapeCard(
                             title: entry.name,
                             subtitle: entry.episodeTitle ?? "\(Int(max(0, entry.duration - entry.position) / 60)) min restantes",
@@ -207,6 +211,11 @@ struct ContinueRail: View {
                         )
                     }
                     .buttonStyle(.pressableCard)
+                }
+            }
+            .task(id: Array(entries.prefix(2).map(\.key))) {
+                for entry in entries.prefix(2) {
+                    if let request = entry.playbackRequest { addons.prewarm(request.media, videoID: request.videoID) }
                 }
             }
         }

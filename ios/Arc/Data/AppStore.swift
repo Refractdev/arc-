@@ -127,6 +127,17 @@ extension LibraryItem {
 }
 extension ProgressEntry {
     var media: MetaPreview { MetaPreview(id: mediaId, type: type, name: name, poster: poster, background: background) }
+    var playbackRequest: PlaybackRequest? {
+        let prefix = media.key + ":"
+        guard key.hasPrefix(prefix) else { return nil }
+        if media.isSeries {
+            guard let season, let episode else { return nil }
+            let videoID = String(key.dropFirst(prefix.count))
+            guard !videoID.isEmpty, videoID != mediaId else { return nil }
+            return PlaybackRequest(media: media, episode: Episode(id: videoID, title: episodeTitle, season: season, episode: episode))
+        }
+        return PlaybackRequest(media: media)
+    }
 }
 extension HistoryEntry {
     var media: MetaPreview { MetaPreview(id: mediaId, type: type, name: name, poster: poster) }

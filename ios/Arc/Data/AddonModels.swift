@@ -81,6 +81,13 @@ struct Episode: Codable, Identifiable, Hashable {
 
     enum AliasKeys: String, CodingKey { case name, number, description }
 
+    init(id: String, title: String?, season: Int, episode: Int) {
+        self.id = id
+        self.title = title
+        self.season = season
+        self.episode = episode
+    }
+
     init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         let aliases = try decoder.container(keyedBy: AliasKeys.self)

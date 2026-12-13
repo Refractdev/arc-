@@ -375,7 +375,8 @@ extension MetaPreview {
     }
 
     private static func youtubeID(_ source: String?) -> String? {
-        guard let source, !source.isEmpty else { return nil }
+        guard let raw = source?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return nil }
+        let source = raw.hasPrefix("//") ? "https:" + raw : raw
         if let components = URLComponents(string: source), let host = components.host?.lowercased() {
             if host == "youtu.be" || host.hasSuffix(".youtu.be") {
                 return components.path.split(separator: "/").first.map(String.init).flatMap(validYouTubeID)
@@ -385,6 +386,7 @@ extension MetaPreview {
                 let candidate = components.queryItems?.first(where: { $0.name == "v" })?.value
                     ?? (path.firstIndex(of: "embed").flatMap { path.indices.contains($0 + 1) ? path[$0 + 1] : nil })
                     ?? (path.firstIndex(of: "shorts").flatMap { path.indices.contains($0 + 1) ? path[$0 + 1] : nil })
+                    ?? (path.firstIndex(of: "live").flatMap { path.indices.contains($0 + 1) ? path[$0 + 1] : nil })
                 return validYouTubeID(candidate)
             }
         }

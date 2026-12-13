@@ -55,6 +55,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     private weak var nativeLayer: AVPlayerLayer?
     private var playingObservation: NSKeyValueObservation?
     private var endObserver: NSObjectProtocol?
+    private var failureObserver: NSObjectProtocol?
     private var audioGroup: AVMediaSelectionGroup?
     private var subtitleGroup: AVMediaSelectionGroup?
     private var cues: [SubtitleCue] = []
@@ -98,17 +99,29 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         }
         playingObservation = player.observe(\.timeControlStatus, options: [.initial, .new]) { [weak self] player, _ in
             Task { @MainActor in
-                guard let self, self.backend == .native else { return }
-                self.playing = player.timeControlStatus == .playing
-                if self.playing { self.playbackStarted = true }
-                guard player.currentItem != nil, self.receivedPlaybackTime || self.playing else { return }
-                self.loading = player.timeControlStatus == .waitingToPlayAtSpecifiedRate
+                guard let self, self.backend == .native, player.currentItem != nil else { return }
+                switch player.timeControlStatus {
+                case .playing:
+                    self.showPlayingVideo()
+                case .waitingToPlayAtSpecifiedRate:
+                    self.loading = !self.playbackStarted
+                case .paused:
+                    if self.playbackStarted { self.playing = false; self.loading = false }
+                @unknown default: break
+                }
             }
         }
         endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: nil, queue: .main) { [weak self] notification in
             Task { @MainActor in
                 guard let self, self.backend == .native, let item = notification.object as? AVPlayerItem, item === self.player.currentItem else { return }
                 self.onEnd?()
+            }
+        }
+        failureObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemFailedToPlayToEndTime, object: nil, queue: .main) { [weak self] notification in
+            Task { @MainActor in
+                guard let self, self.backend == .native, let item = notification.object as? AVPlayerItem,
+                      item === self.player.currentItem else { return }
+                self.failSelectedSource()
             }
         }
     }
@@ -266,13 +279,16 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
             try AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
             try AVAudioSession.sharedInstance().setActive(true)
         } catch {
-            self.error = "Não foi possível iniciar o áudio."
+            playbackLog.error("Could not activate the playback audio session: \((error as NSError).code, privacy: .public)")
         }
         loading = true
         selectedSource = nil
         receivedPlaybackTime = false
         playbackStarted = false
         initialOffset = max(0, resume)
+        position = initialOffset
+        duration = 0
+        previousTick = -1
         speed = Float(preferences.defaultPlaybackSpeed)
         fill = preferences.videoFit == "cover"
         failed.removeAll()
@@ -300,7 +316,8 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         guard !Task.isCancelled, requestGeneration == generation else { return }
         sources = StreamResolver.rank(found, preferences: preferences)
         resolvingSources = false
-        if attempts == 0 || selectedSource.map(failed.contains) == true { await playNext() }
+        if attempts == 0 { await playNext() }
+        else if selectedSource.map(failed.contains) == true { attemptFallback() }
     }
 
     func canPlay(_ source: StreamSource) -> Bool {
@@ -344,24 +361,31 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     }
 
     private func attemptFallback() {
-        if fallbackTask != nil {
-            fallbackPending = true
-            return
-        }
-        if playbackStarted, position.isFinite, position > 0 {
-            initialOffset = position
-        }
+        guard fallbackTask == nil else { fallbackPending = true; return }
         selectTask?.cancel()
+        let generation = requestGeneration
         fallbackTask = Task { [weak self] in
-            guard let self else { return }
+            guard let self, !Task.isCancelled, self.requestGeneration == generation,
+                  self.selectedSource.map(self.failed.contains) == true else { return }
             self.switchingSource = true
             await self.playNext()
+            guard !Task.isCancelled, self.requestGeneration == generation else { return }
             self.fallbackTask = nil
             if self.fallbackPending {
                 self.fallbackPending = false
                 self.attemptFallback()
             }
         }
+    }
+
+    private func failSelectedSource() {
+        guard let selectedSource, failed.insert(selectedSource).inserted else { return }
+        if playbackStarted, position.isFinite, position > 0 {
+            initialOffset = max(initialOffset, position)
+        }
+        playing = false
+        loading = true
+        attemptFallback()
     }
 
     private func loadSubtitles(request: PlaybackRequest, addons: AddonStore, generation: UUID) async {
@@ -477,8 +501,8 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     }
 
     private static func isNativeMedia(_ url: URL) async -> Bool {
-        await Deadline.race(seconds: 1.5) {
-            var request = URLRequest(url: url, timeoutInterval: 1.5)
+        await Deadline.race(seconds: 0.6) {
+            var request = URLRequest(url: url, timeoutInterval: 0.6)
             request.httpMethod = "HEAD"
             guard let (_, response) = try? await URLSession.shared.data(for: request),
                   let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
@@ -498,6 +522,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
                       self.frameObservation != nil else { return }
                 self.frameObservation?.invalidate()
                 self.frameObservation = nil
+                if self.player.timeControlStatus == .playing { self.showPlayingVideo() }
                 self.playbackLog.info("AVPlayer layer displayed video after \(Date().timeIntervalSince(self.startedAt), privacy: .public)s")
             }
         }
@@ -524,14 +549,20 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
             Task { @MainActor in
                 guard let self, self.backend == .native, item === self.player.currentItem else { return }
                 if item.status == .failed {
-                    if let id = self.selectedSource { self.failed.insert(id) }
-                    self.attemptFallback()
+                    self.failSelectedSource()
                 }
                 if item.status == .readyToPlay {
-                    if self.initialOffset > 0 {
-                        self.player.seek(to: CMTime(seconds: self.initialOffset, preferredTimescale: 600))
+                    if self.initialOffset > 0, self.pendingNativeSeek == nil {
+                        let seekID = UUID()
+                        self.pendingNativeSeek = seekID
+                        let target = CMTime(seconds: self.initialOffset, preferredTimescale: 600)
+                        await self.player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero)
+                        guard self.pendingNativeSeek == seekID, item === self.player.currentItem,
+                              self.selectedSource.map(self.failed.contains) != true else { return }
+                        self.pendingNativeSeek = nil
+                    } else if self.pendingNativeSeek != nil {
+                        return
                     }
-                    self.initialOffset = 0
                     self.player.playImmediately(atRate: self.speed)
                 }
             }
@@ -625,6 +656,8 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         error = nil
         selectTask?.cancel()
         selectSourceTask?.cancel()
+        fallbackTask?.cancel(); fallbackTask = nil; fallbackPending = false
+        if playbackStarted { initialOffset = position }
         selectSourceTask = Task { [weak self] in
             guard let self else { return }
             self.attempts = 1
@@ -735,6 +768,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     private func tick(_ time: CMTime) {
         let current = time.seconds
         guard player.currentItem != nil, pendingNativeSeek == nil, current.isFinite else { return }
+        if initialOffset > 0, current + 1 < initialOffset { return }
         markPlaybackProgress(at: current)
         position = current
         if let value = player.currentItem?.duration.seconds, value.isFinite { duration = max(0, value) }
@@ -745,6 +779,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
 
     private func update(position current: Double, duration known: Double) {
         guard current.isFinite else { return }
+        if initialOffset > 0, current + 1 < initialOffset { return }
         markPlaybackProgress(at: current)
         position = current
         subtitleText = cues.last { $0.start <= current && $0.end >= current }?.text ?? ""
@@ -755,9 +790,16 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
 
     private func markPlaybackProgress(at time: Double) {
         guard playing, time > 0, !receivedPlaybackTime else { return }
-        playbackStarted = true
+        initialOffset = 0
         receivedPlaybackTime = true
         playbackLog.info("Playback clock advanced after \(Date().timeIntervalSince(self.startedAt), privacy: .public)s")
+        loading = false
+        switchingSource = false
+    }
+
+    private func showPlayingVideo() {
+        playbackStarted = true
+        playing = true
         loading = false
         switchingSource = false
     }
@@ -775,6 +817,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         onTick?(position, duration)
         if let observer { player.removeTimeObserver(observer); self.observer = nil }
         if let endObserver { NotificationCenter.default.removeObserver(endObserver); self.endObserver = nil }
+        if let failureObserver { NotificationCenter.default.removeObserver(failureObserver); self.failureObserver = nil }
         pipObservation?.invalidate()
         pipRequested = false; pipStartSent = false
         vlcPiPTask?.cancel(); vlcPiPTask = nil
@@ -803,20 +846,16 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
 
     nonisolated func mediaPlayerStateChanged(_ aNotification: Notification) {
         Task { @MainActor in
-            guard backend == .vlc else { return }
+            guard backend == .vlc, subtitleBackendReady else { return }
             let state = vlc.state
             switch state {
-            case .playing, .buffering:
-                playing = state == .playing
-                if state == .playing { playbackStarted = true }
-                loading = state == .buffering
-                if state == .playing {
+            case .buffering:
+                loading = !playbackStarted
+            case .playing:
+                if !playbackStarted {
                     if initialOffset > 0 {
                         vlc.time = VLCTime(int: Int32(min(initialOffset * 1000, Double(Int32.max))))
-                        initialOffset = 0
                     }
-                    loading = false
-                    switchingSource = false
                     if audioOptions.isEmpty, let preferences {
                         loadVLCTracks(
                             preferredAudio: preferences.audioLanguage,
@@ -824,6 +863,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
                         )
                     }
                 }
+                showPlayingVideo()
                 duration = Double(vlc.media?.length.intValue ?? 0) / 1000
             case .paused:
                 playing = false
@@ -832,10 +872,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
                 playing = false
                 onEnd?()
             case .error:
-                playing = false
-                loading = false
-                if let id = selectedSource { failed.insert(id) }
-                attemptFallback()
+                failSelectedSource()
             case .stopped:
                 playing = false
             default:

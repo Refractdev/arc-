@@ -450,6 +450,9 @@ struct PlayerScreen: View {
                 let enriched = await detailTask.value
                 guard active.media.id == playback.media.id else { return }
                 resolvedMedia = enriched
+                if let selected = current, enriched.videos?.contains(where: { $0.id == selected.videoID }) == true {
+                    current = PlaybackRequest(media: enriched, episode: selected.episode)
+                }
             }
         }
         scheduleHide()
