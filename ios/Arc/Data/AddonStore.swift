@@ -124,7 +124,8 @@ final class AddonStore: ObservableObject {
         let start = Date()
         do {
             let value = try await request()
-            log.info("\(host, privacy: .public) \(name, privacy: .public) OK count=\(count(value), privacy: .public) seconds=\(Date().timeIntervalSince(start), privacy: .public)")
+            let total = count(value)
+            log.info("\(host, privacy: .public) \(name, privacy: .public) OK count=\(total, privacy: .public) seconds=\(Date().timeIntervalSince(start), privacy: .public)")
             return value
         } catch {
             let status: String
