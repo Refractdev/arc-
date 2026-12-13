@@ -44,14 +44,15 @@ struct AddonClient: Sendable {
     func meta(type: String, id: String) async throws -> MetaPreview {
         try await fetch(MetaResponse.self, url: resourceURL(["meta", type, id])).meta
     }
-    func streams(type: String, id: String) async throws -> [StreamSource] {
-        try await fetch(StreamsResponse.self, url: resourceURL(["stream", type, id])).streams
+    func streams(type: String, id: String, reload: Bool = false) async throws -> [StreamSource] {
+        try await fetch(StreamsResponse.self, url: resourceURL(["stream", type, id]), reload: reload).streams
     }
     func subtitles(type: String, id: String) async throws -> [SubtitleSource] {
         try await fetch(SubtitlesResponse.self, url: resourceURL(["subtitles", type, id])).subtitles
     }
-    private func fetch<T: Decodable>(_ type: T.Type, url: URL) async throws -> T {
+    private func fetch<T: Decodable>(_ type: T.Type, url: URL, reload: Bool = false) async throws -> T {
         var request = URLRequest(url: url); request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if reload { request.cachePolicy = .reloadIgnoringLocalCacheData }
         let (data, response) = try await Self.session.data(for: request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { throw AddonError.badStatus((response as? HTTPURLResponse)?.statusCode ?? 0) }
         return try JSONDecoder().decode(type, from: data)

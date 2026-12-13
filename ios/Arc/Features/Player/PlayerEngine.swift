@@ -2,6 +2,7 @@ import SwiftUI
 import AVKit
 import CoreMedia
 import MobileVLCKit
+import OSLog
 
 struct TrackOption: Identifiable, Hashable {
     let id: Int
@@ -50,6 +51,8 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     private var observer: Any?
     private var status: NSKeyValueObservation?
     private var pipObservation: NSKeyValueObservation?
+    private var frameObservation: NSKeyValueObservation?
+    private weak var nativeLayer: AVPlayerLayer?
     private var playingObservation: NSKeyValueObservation?
     private var endObserver: NSObjectProtocol?
     private var audioGroup: AVMediaSelectionGroup?
@@ -67,6 +70,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     private var resolvingSources = false
     private var preferences: Preferences?
     private var startedAt = Date()
+    private let playbackLog = Logger(subsystem: "dev.refract.arc", category: "Playback")
     private var requestGeneration = UUID()
     private var attemptGeneration = UUID()
     private var receivedPlaybackTime = false
@@ -101,6 +105,10 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     }
 
     func attach(_ layer: AVPlayerLayer) {
+        if nativeLayer !== layer {
+            nativeLayer = layer
+            observeFirstNativeFrame()
+        }
         guard AVPictureInPictureController.isPictureInPictureSupported() else { return }
         if pip?.contentSource?.playerLayer === layer { return }
         vlcPiPTask?.cancel(); vlcPiPTask = nil
@@ -226,7 +234,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         return sample
     }
 
-    func prepare(request: PlaybackRequest, addons: AddonStore, preferences: Preferences, resume: Double) async {
+    func prepare(request: PlaybackRequest, addons: AddonStore, preferences: Preferences, resume: Double, reloadSources: Bool = false) async {
         let generation = UUID()
         requestGeneration = generation
         attemptGeneration = UUID()
@@ -253,11 +261,11 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         resolvingSources = true
         switchingSource = false
         sources = []
-        let found = await addons.streams(request.media, videoID: request.videoID) { [weak self] partial in
+        let found = await addons.streams(request.media, videoID: request.videoID, reload: reloadSources) { [weak self] partial in
             guard let self, self.requestGeneration == generation, !Task.isCancelled else { return }
             self.sources = StreamResolver.rank(partial, preferences: preferences)
             if self.attempts == 0, self.selectTask == nil,
-               self.sources.contains(where: { $0.playbackKind != .unavailable }) {
+               self.sources.contains(where: self.canPlay) {
                 self.selectTask = Task { [weak self] in
                     try? await Task.sleep(for: .milliseconds(180))
                     guard let self, self.requestGeneration == generation, !Task.isCancelled, self.attempts == 0 else { return }
@@ -275,6 +283,12 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         await loadSubtitles(request: request, addons: addons)
     }
 
+    func canPlay(_ source: StreamSource) -> Bool {
+        guard source.playbackKind != .unavailable else { return false }
+        guard source.directURL != nil else { return true }
+        return source.playbackURL(streamingServer: preferences?.streamingServerUrl ?? "") != nil
+    }
+
     private func playNext() async {
         guard attempts < max(3, sources.count) else {
             if resolvingSources { loading = true; return }
@@ -287,15 +301,22 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
             }
             return
         }
-        guard let next = sources.first(where: { !failed.contains($0.id) && $0.playbackKind != .unavailable }) else {
+        guard let next = sources.first(where: { !failed.contains($0.id) && canPlay($0) }) else {
             if resolvingSources {
                 loading = true
                 return
             }
             loading = false
-            error = sources.isEmpty
-                ? "Nenhuma fonte disponível. Verifica os addons nas Definições."
-                : "Nenhuma fonte respondeu. Tenta novamente ou escolhe uma fonte manualmente."
+            switchingSource = false
+            if sources.isEmpty {
+                error = "Nenhuma fonte disponível. Verifica os addons nas Definições."
+            } else if !sources.contains(where: canPlay) {
+                error = sources.contains(where: \.requiresProxy)
+                    ? "Há fontes que precisam de um servidor de streaming compatível. Configura-o nas Definições."
+                    : "Não há vídeo para abrir no Arc. Consulta as ligações disponíveis em Fontes."
+            } else {
+                error = "Nenhuma fonte respondeu. Tenta novamente ou escolhe uma fonte manualmente."
+            }
             return
         }
         attempts += 1
@@ -354,13 +375,18 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
             let url: URL
             switch source.playbackKind {
             case .native, .vlc:
-                guard let direct = source.directURL else { throw TorrentError.invalidHash }
+                guard let direct = source.playbackURL(streamingServer: preferences.streamingServerUrl) else { throw AddonError.unavailable }
                 url = direct
             case .torrent:
                 if !preferences.streamingServerUrl.isEmpty,
                    let server = URL(string: preferences.streamingServerUrl),
                    let hash = source.infoHash {
-                    url = server.appendingPathComponent(hash).appendingPathComponent(String(source.fileIdx ?? -1))
+                    let base = server.appendingPathComponent(hash).appendingPathComponent(String(source.fileIdx ?? -1))
+                    var components = URLComponents(url: base, resolvingAgainstBaseURL: false)
+                    if !source.suppliedTrackers.isEmpty {
+                        components?.queryItems = source.suppliedTrackers.map { URLQueryItem(name: "tr", value: $0) }
+                    }
+                    url = components?.url ?? base
                 } else {
                     url = try await TorrentStreamer.shared.stream(for: source)
                 }
@@ -369,7 +395,12 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
             }
 
             guard !Task.isCancelled, attemptGeneration == attempt else { return }
-            let useVLC = source.playbackKind == .vlc || (source.playbackKind == .torrent && !["mp4", "m4v", "mov"].contains(source.pathExtensionHint))
+            var useVLC = source.playbackKind == .vlc || (source.playbackKind == .torrent && !["mp4", "m4v", "mov"].contains(source.pathExtensionHint))
+            if source.playbackKind == .vlc, source.pathExtensionHint.isEmpty {
+                useVLC = !(await Self.isNativeMedia(url))
+            }
+            guard !Task.isCancelled, attemptGeneration == attempt else { return }
+            playbackLog.info("Source prepared in \(Date().timeIntervalSince(self.startedAt), privacy: .public)s; VLC=\(useVLC, privacy: .public)")
             if useVLC {
                 startVLC(url: url, options: source)
             } else {
@@ -382,6 +413,33 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
             switchingSource = true
             loading = true
             await playNext()
+        }
+    }
+
+    private static func isNativeMedia(_ url: URL) async -> Bool {
+        await Deadline.race(seconds: 1.5) {
+            var request = URLRequest(url: url, timeoutInterval: 1.5)
+            request.httpMethod = "HEAD"
+            guard let (_, response) = try? await URLSession.shared.data(for: request),
+                  let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+                  let mime = http.mimeType?.lowercased() else { return false }
+            return ["video/mp4", "video/quicktime", "application/vnd.apple.mpegurl", "application/x-mpegurl"].contains(mime)
+        } ?? false
+    }
+
+    private func observeFirstNativeFrame() {
+        frameObservation?.invalidate()
+        guard let layer = nativeLayer, player.currentItem != nil else { return }
+        let attempt = attemptGeneration
+        frameObservation = layer.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak self] layer, _ in
+            guard layer.isReadyForDisplay else { return }
+            Task { @MainActor in
+                guard let self, self.backend == .native, self.attemptGeneration == attempt,
+                      self.frameObservation != nil else { return }
+                self.frameObservation?.invalidate()
+                self.frameObservation = nil
+                self.playbackLog.info("AVPlayer layer displayed video after \(Date().timeIntervalSince(self.startedAt), privacy: .public)s")
+            }
         }
     }
 
@@ -401,6 +459,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         ]
         if let rule = AVTextStyleRule(textMarkupAttributes: attributes) { item.textStyleRules = [rule] }
         player.replaceCurrentItem(with: item)
+        observeFirstNativeFrame()
         status = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
             Task { @MainActor in
                 guard let self, self.backend == .native, item === self.player.currentItem else { return }
@@ -498,6 +557,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     }
 
     func selectSource(_ source: StreamSource, preferences: Preferences) {
+        guard canPlay(source) else { return }
         self.preferences = preferences
         failed.removeAll()
         attempts = 0
@@ -626,6 +686,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     private func markPlaybackProgress(at time: Double) {
         guard playing, time > 0, !receivedPlaybackTime else { return }
         receivedPlaybackTime = true
+        playbackLog.info("Playback clock advanced after \(Date().timeIntervalSince(self.startedAt), privacy: .public)s")
         loading = false
         switchingSource = false
         stallTask?.cancel()
@@ -653,6 +714,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     }
 
     private func stopPlayback(keepSourceList: Bool) {
+        frameObservation?.invalidate(); frameObservation = nil
         loadTask?.cancel(); subtitleTask?.cancel(); stallTask?.cancel()
         status?.invalidate(); status = nil
         if backend == .vlc { vlc.stop() } else { player.pause() }

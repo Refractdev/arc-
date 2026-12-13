@@ -16,12 +16,73 @@ extension StreamSource {
     }
 
     var pathExtensionHint: String {
-        if let url, let ext = URL(string: url)?.pathExtension.lowercased(), !ext.isEmpty { return ext }
-        let text = [title, description, name].compactMap { $0 }.joined(separator: " ")
         let candidates = ["mkv", "mp4", "avi", "webm", "mov", "m4v", "ts", "m3u8"]
+        if let filename = behaviorHints?.filename {
+            let ext = (filename as NSString).pathExtension.lowercased()
+            if candidates.contains(ext) { return ext }
+        }
+        if let ext = directURL?.pathExtension.lowercased(), candidates.contains(ext) { return ext }
+        let text = [title, description, name].compactMap { $0 }.joined(separator: " ")
         return candidates.first { text.localizedCaseInsensitiveContains("." + $0) } ?? ""
     }
 
+    var requiresProxy: Bool {
+        guard let headers = behaviorHints?.proxyHeaders else { return false }
+        return !(headers.request ?? [:]).isEmpty || !(headers.response ?? [:]).isEmpty
+    }
+
+    var externalPage: URL? {
+        guard let externalUrl, let url = URL(string: externalUrl), url.scheme == "https", url.host != nil,
+              url.user == nil, url.password == nil else { return nil }
+        return url
+    }
+
+    func playbackURL(streamingServer: String) -> URL? {
+        guard let directURL else { return nil }
+        guard requiresProxy, let headers = behaviorHints?.proxyHeaders else { return directURL }
+        guard let server = URL(string: streamingServer),
+              ["http", "https"].contains(server.scheme ?? ""), server.host != nil,
+              server.user == nil, server.password == nil,
+              let target = URLComponents(url: directURL, resolvingAgainstBaseURL: false),
+              let host = target.host, let scheme = target.scheme,
+              target.user == nil, target.password == nil else { return nil }
+
+        var origin = URLComponents()
+        origin.scheme = scheme
+        origin.host = host
+        origin.port = target.port
+        guard let originURL = origin.url else { return nil }
+        var query = [URLQueryItem(name: "d", value: originURL.absoluteString)]
+        for (parameter, values) in [("h", headers.request ?? [:]), ("r", headers.response ?? [:])] {
+            for name in values.keys.sorted() {
+                guard let value = values[name], !name.isEmpty, !name.contains(":"),
+                      !name.contains(where: \.isNewline), !value.contains(where: \.isNewline) else { return nil }
+                query.append(URLQueryItem(name: parameter, value: "\(name):\(value)"))
+            }
+        }
+        let formCharacters = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._*")
+        let fields = query.compactMap { field -> String? in
+            guard let value = field.value?.addingPercentEncoding(withAllowedCharacters: formCharacters) else { return nil }
+            return field.name + "=" + value
+        }
+        guard fields.count == query.count,
+              var result = URLComponents(url: server.appendingPathComponent("proxy"), resolvingAgainstBaseURL: false) else { return nil }
+        let path = target.percentEncodedPath.isEmpty ? "/" : target.percentEncodedPath
+        result.percentEncodedPath += "/" + fields.joined(separator: "&") + path
+        result.percentEncodedQuery = target.percentEncodedQuery
+        return result.url
+    }
+
+    var suppliedTrackers: [String] {
+        let declared = (sources ?? []).compactMap { source in
+            source.hasPrefix("tracker:") ? String(source.dropFirst("tracker:".count)) : nil
+        }
+        return (declared + (announce ?? [])).compactMap { tracker in
+            guard let url = URL(string: tracker), ["https", "http", "udp"].contains(url.scheme ?? ""),
+                  url.host != nil else { return nil }
+            return tracker
+        }
+    }
     var qualityLabel: String {
         let text = [title, description, name].compactMap { $0 }.joined(separator: " ").uppercased()
         if text.contains("2160") || text.contains("4K") { return "4K" }
@@ -48,13 +109,25 @@ extension StreamSource {
 /// Ranks every source returned by the addons. The user never sees this list:
 /// the player takes the first entry, and only falls back when it fails.
 enum StreamResolver {
+    private enum SourceKey: Hashable {
+        case direct(URL, StreamSource.BehaviorHints.ProxyHeaders?)
+        case torrent(String, Int?, [String])
+        case other(String)
+    }
+
     static let providerOrder = ["cotonet", "fenix", "torrentio"]
 
     static func rank(_ sources: [StreamSource], preferences: Preferences) -> [StreamSource] {
-        var seen = Set<String>()
+        var seen = Set<SourceKey>()
         let unique = sources.filter { source in
-            let torrentKey = source.infoHash?.lowercased().appending(":\(source.fileIdx ?? -1)")
-            let key = source.directURL?.absoluteString ?? torrentKey ?? source.id
+            let key: SourceKey
+            if let url = source.directURL {
+                key = .direct(url, source.behaviorHints?.proxyHeaders)
+            } else if let hash = source.infoHash {
+                key = .torrent(hash.lowercased(), source.fileIdx, source.suppliedTrackers.sorted())
+            } else {
+                key = .other(source.id)
+            }
             return seen.insert(key).inserted
         }
 

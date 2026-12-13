@@ -2,12 +2,24 @@ import Foundation
 
 struct ResourceEntry: Codable, Hashable {
     var name: String
+    var types: [String]?
+    var idPrefixes: [String]?
     init(from decoder: Decoder) throws {
         if let value = try? decoder.singleValueContainer().decode(String.self) { name = value }
-        else { name = try decoder.container(keyedBy: Keys.self).decode(String.self, forKey: .name) }
+        else {
+            let fields = try decoder.container(keyedBy: Keys.self)
+            name = try fields.decode(String.self, forKey: .name)
+            types = try fields.decodeIfPresent([String].self, forKey: .types)
+            idPrefixes = try fields.decodeIfPresent([String].self, forKey: .idPrefixes)
+        }
     }
-    enum Keys: String, CodingKey { case name }
-    func encode(to encoder: Encoder) throws { var c = encoder.singleValueContainer(); try c.encode(name) }
+    enum Keys: String, CodingKey { case name, types, idPrefixes }
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: Keys.self)
+        try c.encode(name, forKey: .name)
+        try c.encodeIfPresent(types, forKey: .types)
+        try c.encodeIfPresent(idPrefixes, forKey: .idPrefixes)
+    }
 }
 
 struct AddonManifest: Codable, Identifiable {
@@ -138,6 +150,16 @@ struct SubtitleSource: Codable, Identifiable, Hashable {
     var url: String
 }
 struct StreamSource: Codable, Identifiable, Hashable {
+    struct BehaviorHints: Codable, Hashable {
+        struct ProxyHeaders: Codable, Hashable {
+            var request: [String: String]?
+            var response: [String: String]?
+        }
+        var proxyHeaders: ProxyHeaders?
+        var filename: String?
+        var bingeGroup: String?
+        var notWebReady: Bool?
+    }
     var name: String?
     var title: String?
     var description: String?
@@ -150,7 +172,16 @@ struct StreamSource: Codable, Identifiable, Hashable {
     var size: Int64?
     var subtitles: [SubtitleSource]?
     var addonName: String?
-    var id: String { [addonName, url, externalUrl, infoHash, fileIdx.map(String.init), name, title].compactMap { $0 }.joined(separator: "|") }
+    var behaviorHints: BehaviorHints?
+    var sources: [String]?
+    var announce: [String]?
+    var id: String {
+        let base = [addonName, url, externalUrl, ytId, infoHash, fileIdx.map(String.init), name, title].compactMap { $0 }.joined(separator: "|")
+        var hash = Hasher()
+        hash.combine(behaviorHints?.proxyHeaders)
+        hash.combine(suppliedTrackers.sorted())
+        return base + "|" + String(hash.finalize())
+    }
     var displayName: String { title ?? description ?? name ?? "Fonte" }
     var playableURL: URL? {
         guard let url, let value = URL(string: url), ["http", "https"].contains(value.scheme?.lowercased() ?? ""), !["mkv", "avi", "webm"].contains(value.pathExtension.lowercased()) else { return nil }

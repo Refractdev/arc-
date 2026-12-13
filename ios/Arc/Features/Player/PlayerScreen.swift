@@ -121,9 +121,12 @@ struct PlayerScreen: View {
                         Button("Tentar novamente") {
                             engine.error = nil
                             controls = true
-                            Task { await prepare() }
+                            Task { await prepare(reloadSources: true) }
                         }
                             .buttonStyle(.borderedProminent)
+                        if !engine.sources.isEmpty {
+                            Button("Ver fontes") { panel = .sources }
+                        }
                         Button("Fechar") { dismiss() }
                     }
                     .padding(24)
@@ -261,18 +264,19 @@ struct PlayerScreen: View {
             case .sources:
                 if engine.sources.isEmpty { Text("Nenhuma fonte disponível para este título.") }
                 ForEach(engine.sources) { source in
-                    Button { engine.selectSource(source, preferences: app.preferences); panel = nil } label: {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(source.displayName)
-                                Text(source.addonName ?? source.name ?? "Addon")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Text(source.qualityLabel).font(.caption2).foregroundStyle(.secondary)
-                            if engine.selectedSource == source.id { Image(systemName: "checkmark") }
+                    if engine.canPlay(source) {
+                        Button {
+                            engine.selectSource(source, preferences: app.preferences)
+                            panel = nil
+                        } label: {
+                            sourceLabel(source, status: source.qualityLabel)
                         }
+                    } else if let externalPage = source.externalPage {
+                        Link(destination: externalPage) {
+                            sourceLabel(source, status: "Abrir no navegador")
+                        }
+                    } else {
+                        sourceLabel(source, status: source.requiresProxy ? "Requer servidor" : "Indisponível")
                     }
                 }
             case .tracks:
@@ -349,7 +353,21 @@ struct PlayerScreen: View {
         }
     }
 
-    private func prepare() async {
+    private func sourceLabel(_ source: StreamSource, status: String) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(source.displayName)
+                Text(source.addonName ?? source.name ?? "Addon")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Text(status).font(.caption2).foregroundStyle(.secondary)
+            if engine.selectedSource == source.id { Image(systemName: "checkmark") }
+        }
+    }
+
+    private func prepare(reloadSources: Bool = false) async {
         let playback = active
         let detailTask = Task { await Deadline.race(seconds: 3) { await addons.detail(playback.media) } ?? playback.media }
         var detailed = playback.media
@@ -405,7 +423,8 @@ struct PlayerScreen: View {
             request: active,
             addons: addons,
             preferences: app.preferences,
-            resume: (entry?.fraction ?? 1) < 0.95 ? (entry?.position ?? 0) : 0
+            resume: (entry?.fraction ?? 1) < 0.95 ? (entry?.position ?? 0) : 0,
+            reloadSources: reloadSources
         )
         if detailed.videos == nil || detailed.logo == nil || detailed.description == nil {
             Task { @MainActor in

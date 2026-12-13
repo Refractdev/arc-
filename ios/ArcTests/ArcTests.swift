@@ -27,6 +27,18 @@ final class ArcTests: XCTestCase {
         XCTAssertThrowsError(try ArcBackup(data: Data("{}".utf8)))
         XCTAssertTrue(ArcBackup.hasCredential("https://torrentio.strem.fun/realdebrid=secret/manifest.json"))
     }
+    func testStreamHintsKeepSignedQueryAndTracker() throws {
+        let data = Data(#"{"streams":[{"url":"https://media.example/stream?id=a%2Bb","behaviorHints":{"filename":"video.mp4","proxyHeaders":{"request":{"Referer":"https://example.example/watch?a=1&b=2"}}},"sources":["tracker:udp://tracker.example:1337/announce","dht:node"]}]}"#.utf8)
+        let source = try XCTUnwrap(JSONDecoder().decode(StreamsResponse.self, from: data).streams.first)
+        XCTAssertEqual(source.playbackKind, .native)
+        XCTAssertNil(source.playbackURL(streamingServer: ""))
+        let url = try XCTUnwrap(source.playbackURL(streamingServer: "https://server.example"))
+        let parts = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false))
+        XCTAssertTrue(parts.percentEncodedPath.contains("/proxy/d=https%3A%2F%2Fmedia.example&h=Referer%3A"))
+        XCTAssertTrue(parts.percentEncodedPath.contains("%26b%3D2"))
+        XCTAssertEqual(parts.percentEncodedQuery, "id=a%2Bb")
+        XCTAssertEqual(source.suppliedTrackers, ["udp://tracker.example:1337/announce"])
+    }
     @MainActor func testImportKeepsNewestAndDoesNotDuplicate() throws {
         let container = try ModelContainer(for: Arc.LibraryItem.self, ProgressEntry.self, HistoryEntry.self, AddonRecord.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
         let app = AppStore(); app.configure(container.mainContext)

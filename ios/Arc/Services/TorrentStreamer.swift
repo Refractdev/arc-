@@ -33,9 +33,10 @@ final class TorrentStreamer: ObservableObject {
         guard let hash = source.infoHash?.lowercased(), hash.range(of: "^[a-f0-9]{40}$", options: .regularExpression) != nil else {
             throw TorrentError.invalidHash
         }
-        let key = hash + ":" + String(source.fileIdx ?? -1)
-        if let cached = streams[key] { return cached.url }
-        if let existing = inFlight[key] { return try await existing.task.value }
+        let key = [hash, String(source.fileIdx ?? -1)] + source.suppliedTrackers.sorted()
+        let cacheKey = key.joined(separator: "|")
+        if let cached = streams[cacheKey] { return cached.url }
+        if let existing = inFlight[cacheKey] { return try await existing.task.value }
 
         let requestID = UUID()
         let task = Task<URL, Error> { [weak self] in
@@ -44,7 +45,7 @@ final class TorrentStreamer: ObservableObject {
             self.activeHash = hash
             self.startStats(engine)
 
-            let magnet = buildMagnet(hash: hash, name: source.displayName)
+            let magnet = buildMagnet(hash: hash, name: source.displayName, trackers: source.suppliedTrackers)
             let torrentID: String
             do {
                 torrentID = try await engine.addMagnet(magnet)
@@ -58,12 +59,12 @@ final class TorrentStreamer: ObservableObject {
 
             let stream = try await engine.prepareStream(torrentID: torrentID, fileIndex: index)
             try Task.checkCancellation()
-            self.streams[key] = stream
+            self.streams[cacheKey] = stream
             return stream.url
         }
-        inFlight[key] = (requestID, task)
+        inFlight[cacheKey] = (requestID, task)
         defer {
-            if inFlight[key]?.id == requestID { inFlight[key] = nil }
+            if inFlight[cacheKey]?.id == requestID { inFlight[cacheKey] = nil }
         }
         return try await task.value
     }
@@ -115,13 +116,14 @@ final class TorrentStreamer: ObservableObject {
         return video.max(by: { $0.size < $1.size })?.index
     }
 
-    private func buildMagnet(hash: String, name: String) -> String {
+    private func buildMagnet(hash: String, name: String, trackers: [String]) -> String {
         var components = URLComponents()
         components.scheme = "magnet"
         var items = [URLQueryItem(name: "xt", value: "urn:btih:" + hash)]
         let clean = name.replacingOccurrences(of: "\n", with: " ").prefix(120)
         if !clean.isEmpty { items.append(URLQueryItem(name: "dn", value: String(clean))) }
-        items += Self.trackers.map { URLQueryItem(name: "tr", value: $0) }
+        var seen = Set<String>()
+        items += (trackers + Self.trackers).filter { seen.insert($0).inserted }.map { URLQueryItem(name: "tr", value: $0) }
         components.queryItems = items
         return components.string ?? "magnet:?xt=urn:btih:\(hash)"
     }

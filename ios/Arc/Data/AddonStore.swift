@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import OSLog
 
 struct CatalogRail: Identifiable {
     var id: String { addonURL.absoluteString + ":" + catalog.type + ":" + catalog.id }
@@ -30,6 +31,7 @@ final class AddonStore: ObservableObject {
     private var streamTasks: [String: Task<[StreamSource], Never>] = [:]
     private var streamObservers: [String: [UUID: @MainActor ([StreamSource]) -> Void]] = [:]
     private var streamPartials: [String: [StreamSource]] = [:]
+    private let playbackLog = Logger(subsystem: "dev.refract.arc", category: "Sources")
     func configure(_ context: ModelContext) { self.context = context }
     func loadIfNeeded() async { if !didLoad { await load() } }
     func load() async {
@@ -164,18 +166,31 @@ final class AddonStore: ObservableObject {
         }
     }
     func prewarm(_ item: MetaPreview, videoID: String) {
-        let key = item.type + ":" + videoID
-        guard streamCache[key] == nil, streamTasks[key] == nil else { return }
         Task { _ = await streams(item, videoID: videoID) }
     }
 
     func streams(
         _ item: MetaPreview,
         videoID: String,
+        reload: Bool = false,
         onUpdate: (@MainActor ([StreamSource]) -> Void)? = nil
     ) async -> [StreamSource] {
-        let key = item.type + ":" + videoID
-        if let cached = streamCache[key], Date().timeIntervalSince(cached.date) < 900 {
+        let providers = addons(withResource: "stream").filter { addon in
+            addon.manifest.resources.contains { resource in
+                guard resource.name == "stream" else { return false }
+                let types = resource.types ?? addon.manifest.types
+                let prefixes = resource.types != nil || resource.idPrefixes != nil
+                    ? resource.idPrefixes : addon.manifest.idPrefixes
+                return (types.isEmpty || types.contains(item.type)) &&
+                    (prefixes?.contains(where: { videoID.hasPrefix($0) }) ?? true)
+            }
+        }
+        let signature = providers.map { $0.transportURL.absoluteString }.sorted().joined(separator: "|")
+        let cacheKey = "\(item.type):\(videoID)|\(signature)"
+        let key = reload ? cacheKey + "|retry" : cacheKey
+        streamCache = streamCache.filter { Date().timeIntervalSince($0.value.date) < 120 }
+        if reload { streamCache[cacheKey] = nil }
+        if !reload, let cached = streamCache[cacheKey] {
             onUpdate?(cached.items)
             return cached.items
         }
@@ -189,22 +204,37 @@ final class AddonStore: ObservableObject {
         }
         let task = Task<[StreamSource], Never> { [weak self] in
             guard let self else { return [StreamSource]() }
-            return await self.resolveStreams(item, videoID: videoID, key: key)
+            return await self.resolveStreams(item, videoID: videoID, key: key, providers: providers, reload: reload)
         }
         streamTasks[key] = task
         let result = await task.value
+        if result.contains(where: { $0.playbackKind != .unavailable && !$0.requiresProxy }),
+           reload || (streamTasks[cacheKey + "|retry"] == nil && streamCache[cacheKey] == nil) {
+            streamCache[cacheKey] = (Date(), result)
+        }
         streamTasks[key] = nil
         if onUpdate != nil { streamObservers[key]?[observerID] = nil }
         return result
     }
 
-    private func resolveStreams(_ item: MetaPreview, videoID: String, key: String) async -> [StreamSource] {
-        let providers = addons(withResource: "stream")
+    private func resolveStreams(_ item: MetaPreview, videoID: String, key: String, providers: [LoadedAddon], reload: Bool) async -> [StreamSource] {
+        let log = playbackLog
         let result = await withTaskGroup(of: [StreamSource].self) { group in
             for addon in providers {
                 group.addTask {
-                    let sources = await Deadline.race(seconds: 5) {
-                        try? await addon.client.streams(type: item.type, id: videoID)
+                    let started = Date()
+                    let sources: [StreamSource] = await Deadline.race(seconds: 5) {
+                        do {
+                            let streams = try await addon.client.streams(type: item.type, id: videoID, reload: reload)
+                            log.info("Addon responded: \(streams.count, privacy: .public) sources in \(Date().timeIntervalSince(started), privacy: .public)s")
+                            return streams
+                        } catch AddonError.badStatus(let status) {
+                            log.info("Addon HTTP status: \(status, privacy: .public)")
+                            return nil
+                        } catch {
+                            log.info("Addon request failed or was cancelled")
+                            return nil
+                        }
                     } ?? []
                     return sources.map { var s = $0; s.addonName = addon.manifest.name; return s }
                 }
@@ -224,8 +254,7 @@ final class AddonStore: ObservableObject {
             var seen = Set<String>()
             return collected.filter { seen.insert($0.id).inserted }.sorted { $0.playbackKind > $1.playbackKind }
         }
-        streamPartials[key] = result
-        if !result.isEmpty { streamCache[key] = (Date(), result) }
+        streamPartials[key] = nil
         streamObservers[key] = nil
         return result
     }
