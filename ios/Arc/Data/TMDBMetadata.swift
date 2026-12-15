@@ -61,7 +61,7 @@ enum TMDBMetadata {
               let detail = try? JSONDecoder().decode(Detail.self, from: bytes) else { return nil }
         var result = media
         result.description = detail.overview ?? result.description
-        result.poster = detail.poster_path.map { "https://image.tmdb.org/t/p/w780" + $0 } ?? result.poster
+        result.poster = detail.poster_path.map { "https://image.tmdb.org/t/p/original" + $0 } ?? result.poster
         result.background = detail.backdrop_path.map { "https://image.tmdb.org/t/p/w1280" + $0 } ?? result.background
         result.genres = detail.genres?.map(\.name) ?? result.genres
         result.cast = detail.credits?.cast?.map(\.name)
@@ -115,7 +115,7 @@ enum TMDBMetadata {
             item.genres = genre_ids?.compactMap { TMDBMetadata.genres[$0] }
             item.imdbRating = vote_average.flatMap { $0 > 0 ? String(format: "%.1f", $0) : nil }
             item.popularity = popularity
-            item.poster = poster_path.map { "https://image.tmdb.org/t/p/w780" + $0 }
+            item.poster = poster_path.map { "https://image.tmdb.org/t/p/original" + $0 }
             item.background = backdrop_path.map { "https://image.tmdb.org/t/p/w1280" + $0 }
             item.description = overview
             return item

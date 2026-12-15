@@ -58,8 +58,11 @@ extension MetaPreview {
         released = released ?? other.released
         popularity = popularity ?? other.popularity
         year = year ?? other.year
-        poster = poster ?? other.poster
-        background = background ?? other.background
+        // Preserve the highest-quality artwork when one result is backed by TMDB.
+        if let artwork = other.poster, artwork.contains("image.tmdb.org/t/p/") { poster = artwork }
+        else { poster = poster ?? other.poster }
+        if let artwork = other.background, artwork.contains("image.tmdb.org/t/p/") { background = artwork }
+        else { background = background ?? other.background }
         logo = logo ?? other.logo
         genres = genres ?? other.genres
         description = description ?? other.description

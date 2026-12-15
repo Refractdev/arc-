@@ -1,3 +1,6 @@
+Warning: truncated output (original token count: 12760)
+Total output lines: 1109
+
 import SwiftUI
 import AVKit
 import CoreMedia
@@ -137,6 +140,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
             observeFirstNativeFrame()
         }
         guard AVPictureInPictureController.isPictureInPictureSupported() else { return }
+        pipAvailable = false
         if pip?.contentSource?.playerLayer === layer { return }
         vlcPiPTask?.cancel(); vlcPiPTask = nil
         vlcSurface = nil
@@ -146,6 +150,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     func attachVLC(_ surface: VLCVideoSurface) {
         guard AVPictureInPictureController.isPictureInPictureSupported() else { return }
         vlcSurface = surface
+        pipAvailable = false
         if pip?.contentSource?.sampleBufferDisplayLayer === surface.sampleLayer {
             if pipRequested { startVLCFrameBridge() }
             return
@@ -160,10 +165,12 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     }
 
     func startPictureInPicture() {
-        guard canRequestPiP, let pip else { return }
+        guard AVPictureInPictureController.isPictureInPictureSupported(), let pip else { return }
         if backend == .native {
+            guard player.currentItem != nil else { return }
             pip.startPictureInPicture()
         } else {
+            guard vlcSurface != nil, playbackStarted else { return }
             pipRequested = true
             pipStartSent = false
             startVLCFrameBridge()
@@ -172,11 +179,15 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
 
     private func installPiP(_ source: AVPictureInPictureController.ContentSource) {
         pipObservation?.invalidate()
+        pipAvailable = false
         pip = AVPictureInPictureController(contentSource: source)
         pip?.delegate = self
         pip?.canStartPictureInPictureAutomaticallyFromInline = true
         pipObservation = pip?.observe(\.isPictureInPicturePossible, options: [.initial, .new]) { [weak self] controller, _ in
-            Task { @MainActor in self?.pipAvailable = controller.isPictureInPicturePossible }
+            Task { @MainActor in
+                guard let self, self.pip === controller else { return }
+                self.pipAvailable = controller.isPictureInPicturePossible
+            }
         }
     }
 
@@ -418,218 +429,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     private func loadSubtitles(request: PlaybackRequest, addons: AddonStore, generation: UUID) async {
         if addons.addons(withResource: "subtitles").isEmpty { await addons.waitForManifests() }
         guard !Task.isCancelled, generation == requestGeneration else { return }
-        let type = request.episode == nil ? request.media.type : "series"
-        var ids = [request.videoID]
-        if request.media.id.hasPrefix("tmdb:"), let imdb = await TMDBMetadata.externalIMDb(request.media) {
-            if let episode = request.episode, let season = episode.season, let number = episode.episode {
-                ids.insert("\(imdb):\(season):\(number)", at: 0)
-            } else { ids.insert(imdb, at: 0) }
-        }
-        if let imdbID = request.media.imdbID {
-            if let episode = request.episode, let season = episode.season, let number = episode.episode {
-                ids.insert("\(imdbID):\(season):\(number)", at: 0)
-            } else if !request.media.isSeries {
-                ids.insert(imdbID, at: 0)
-            }
-        }
-        let providers = addons.addons(withResource: "subtitles").compactMap { addon -> (AddonStore.LoadedAddon, String)? in
-            guard let id = addons.resourceID("subtitles", type: type, candidates: ids, for: addon) else { return nil }
-            return (addon, id)
-        }
-        let fetched = await withTaskGroup(of: [SubtitleSource].self) { group in
-            for (addon, id) in providers {
-                group.addTask {
-                    await Deadline.race(seconds: 5) {
-                        try? await addon.client.subtitles(type: type, id: id)
-                    } ?? []
-                }
-            }
-            var result: [SubtitleSource] = []
-            for await tracks in group { result += tracks }
-            return result
-        }
-        guard !Task.isCancelled, generation == requestGeneration else { return }
-        addonSubtitles = fetched
-        refreshSubtitleChoices()
-    }
-
-    private func refreshSubtitleChoices() {
-        var seen = Set<String>()
-        externalSubtitles = (sourceSubtitles + addonSubtitles).filter {
-            guard let url = URL(string: $0.url), url.host != nil,
-                  ["http", "https"].contains(url.scheme ?? "") else { return false }
-            return seen.insert($0.url).inserted
-        }
-        if subtitleBackendReady, !subtitleChoiceMade, selectedSubtitle == "off",
-           let preferred = preferences?.subtitleLanguage, preferred != "off" {
-            if let match = externalSubtitles.first(where: { $0.lang.subtitleLanguageCode == preferred }) {
-                selectExternal(match, userInitiated: false)
-            }
-        }
-    }
-
-    private func play(_ source: StreamSource) async {
-        guard let preferences else { return }
-        let attempt = UUID()
-        attemptGeneration = attempt
-        startedAt = Date()
-        selectedSource = source.id
-        loading = true
-        playing = false
-        receivedPlaybackTime = false
-        playbackStarted = false
-        vlcResumeIssued = false
-        error = nil
-        stopPlayback(keepSourceList: true)
-        sourceSubtitles = source.subtitles ?? []
-        let previousSubtitle = selectedSubtitle
-        selectedSubtitle = "off"
-        refreshSubtitleChoices()
-        do {
-            let url: URL
-            switch source.playbackKind {
-            case .native, .vlc:
-                guard let direct = source.playbackURL(streamingServer: preferences.streamingServerUrl) else { throw AddonError.unavailable }
-                url = direct
-            case .torrent:
-                if !preferences.streamingServerUrl.isEmpty,
-                   let server = URL(string: preferences.streamingServerUrl),
-                   let hash = source.infoHash {
-                    let base = server.appendingPathComponent(hash).appendingPathComponent(String(source.fileIdx ?? -1))
-                    var components = URLComponents(url: base, resolvingAgainstBaseURL: false)
-                    if !source.suppliedTrackers.isEmpty {
-                        components?.queryItems = source.suppliedTrackers.map { URLQueryItem(name: "tr", value: $0) }
-                    }
-                    url = components?.url ?? base
-                } else {
-                    url = try await TorrentStreamer.shared.stream(for: source)
-                }
-            case .unavailable:
-                throw TorrentError.invalidHash
-            }
-
-            guard !Task.isCancelled, attemptGeneration == attempt else { return }
-            var useVLC = source.playbackKind == .vlc || (source.playbackKind == .torrent && !["mp4", "m4v", "mov"].contains(source.pathExtensionHint))
-            if source.playbackKind == .vlc, source.pathExtensionHint.isEmpty {
-                useVLC = !(await Self.isNativeMedia(url))
-            }
-            guard !Task.isCancelled, attemptGeneration == attempt else { return }
-            playbackLog.info("Source prepared in \(Date().timeIntervalSince(self.startedAt), privacy: .public)s; VLC=\(useVLC, privacy: .public)")
-            if useVLC {
-                startVLC(url: url, options: source)
-            } else {
-                startNative(url: url)
-            }
-            subtitleBackendReady = true
-            if subtitleChoiceMade, let match = externalSubtitles.first(where: { $0.url == previousSubtitle }) {
-                selectExternal(match, userInitiated: false)
-            } else {
-                refreshSubtitleChoices()
-            }
-        } catch {
-            guard !Task.isCancelled, attemptGeneration == attempt else { return }
-            failed.insert(source.id)
-            loading = true
-            await playNext()
-        }
-    }
-
-    private static func isNativeMedia(_ url: URL) async -> Bool {
-        await Deadline.race(seconds: 0.6) {
-            var request = URLRequest(url: url, timeoutInterval: 0.6)
-            request.httpMethod = "HEAD"
-            guard let (_, response) = try? await URLSession.shared.data(for: request),
-                  let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-                  let mime = http.mimeType?.lowercased() else { return false }
-            return ["video/mp4", "video/quicktime", "application/vnd.apple.mpegurl", "application/x-mpegurl"].contains(mime)
-        } ?? false
-    }
-
-    private func observeFirstNativeFrame() {
-        frameObservation?.invalidate()
-        guard let layer = nativeLayer, player.currentItem != nil else { return }
-        let attempt = attemptGeneration
-        frameObservation = layer.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak self] layer, _ in
-            guard layer.isReadyForDisplay else { return }
-            Task { @MainActor in
-                guard let self, self.backend == .native, self.attemptGeneration == attempt,
-                      self.frameObservation != nil else { return }
-                self.frameObservation?.invalidate()
-                self.frameObservation = nil
-                if self.player.timeControlStatus == .playing { self.showPlayingVideo() }
-                self.playbackLog.info("AVPlayer layer displayed video after \(Date().timeIntervalSince(self.startedAt), privacy: .public)s")
-            }
-        }
-    }
-
-    private func startNative(url: URL) {
-        backend = .native
-        vlc.stop()
-        player.pause()
-        loadTask?.cancel()
-        status?.invalidate()
-        let item = AVPlayerItem(url: url)
-        let edge: CFString = preferences?.subtitleStyle == "outline" ? kCMTextMarkupCharacterEdgeStyle_Uniform : preferences?.subtitleStyle == "raised" ? kCMTextMarkupCharacterEdgeStyle_Raised : preferences?.subtitleStyle == "depressed" ? kCMTextMarkupCharacterEdgeStyle_Depressed : kCMTextMarkupCharacterEdgeStyle_None
-        let color = CGColor(srgbRed: 1, green: 1, blue: preferences?.subtitleColor == "yellow" ? 0 : 1, alpha: 1)
-        let attributes: [String: Any] = [
-            kCMTextMarkupAttribute_ForegroundColorARGB as String: color,
-            kCMTextMarkupAttribute_RelativeFontSize as String: subtitleFontSize(preferences?.subtitleSize ?? "medium") * 5,
-            kCMTextMarkupAttribute_CharacterEdgeStyle as String: edge
-        ]
-        if let rule = AVTextStyleRule(textMarkupAttributes: attributes) { item.textStyleRules = [rule] }
-        player.replaceCurrentItem(with: item)
-        observeFirstNativeFrame()
-        status = item.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
-            Task { @MainActor in
-                guard let self, self.backend == .native, item === self.player.currentItem else { return }
-                if item.status == .failed {
-                    self.failSelectedSource()
-                }
-                if item.status == .readyToPlay {
-                    if self.initialOffset > 0, self.pendingNativeSeek == nil {
-                        let seekID = UUID()
-                        self.pendingNativeSeek = seekID
-                        let target = CMTime(seconds: self.initialOffset, preferredTimescale: 600)
-                        let restored = await self.player.seek(to: target, toleranceBefore: CMTime(seconds: 0.25, preferredTimescale: 600), toleranceAfter: .zero)
-                        guard self.pendingNativeSeek == seekID, item === self.player.currentItem,
-                              self.selectedSource.map(self.failed.contains) != true else { return }
-                        self.pendingNativeSeek = nil
-                        if !restored {
-                            self.initialOffset = 0
-                            self.playbackLog.info("AVPlayer could not restore the saved position")
-                        }
-                    } else if self.pendingNativeSeek != nil {
-                        return
-                    }
-                    if self.wantsPlayback { self.player.playImmediately(atRate: self.speed) }
-                }
-            }
-        }
-        loadTask = Task {
-            do {
-                audioGroup = try await item.asset.loadMediaSelectionGroup(for: .audible)
-                subtitleGroup = try await item.asset.loadMediaSelectionGroup(for: .legible)
-                guard !Task.isCancelled, item === player.currentItem else { return }
-                audioOptions = audioGroup?.options.trackOptions ?? []
-                subtitleOptions = subtitleGroup?.options.trackOptions ?? []
-                if let preferred = preferences?.audioLanguage, preferred != "all",
-                   let audioGroup, let option = audioGroup.options.first(where: { $0.locale?.language.languageCode?.identifier == preferred }) {
-                    item.select(option, in: audioGroup)
-                    selectedAudio = option.displayName
-                }
-                if let subtitleGroup {
-                    let preferred = preferences?.subtitleLanguage
-                    let option = !subtitleChoiceMade && selectedSubtitle == "off"
-                        ? subtitleGroup.options.first { $0.locale?.language.languageCode?.identifier == preferred && preferred != nil }
-                        : nil
-                    item.select(option, in: subtitleGroup)
-                    if let option { selectedSubtitle = option.displayName }
-                }
-            } catch { }
-        }
-    }
-
-    private func startVLC(url: URL, options: StreamSource) {
+        let type = request.episode == nil ? request.media.type : "…2760 tokens truncated…s: StreamSource) {
         backend = .vlc
         player.pause()
         status?.invalidate()

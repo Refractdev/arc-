@@ -25,6 +25,22 @@ final class ArcTests: XCTestCase {
         XCTAssertEqual(CatalogRanking.titleMatch(item, query: "amélie em paris"), 0)
     }
 
+    func testTMDBArtworkReplacesLowerResolutionArtworkDuringMerge() {
+        var item = MetaPreview(id: "tt1", type: "movie", name: "Artwork")
+        item.poster = "https://images.metahub.space/poster/small/tt1/img"
+        item.background = "https://images.metahub.space/background/large/tt1/img"
+        let tmdb = MetaPreview(
+            id: "tmdb:movie:1", type: "movie", name: "Artwork",
+            poster: "https://image.tmdb.org/t/p/original/poster.jpg",
+            background: "https://image.tmdb.org/t/p/w1280/backdrop.jpg"
+        )
+
+        item.mergeRankingMetadata(from: tmdb)
+
+        XCTAssertEqual(item.poster, tmdb.poster)
+        XCTAssertEqual(item.background, tmdb.background)
+    }
+
     func testYouTubeTrailerAddresses() throws {
         let data = Data(#"{"id":"tt1","type":"movie","name":"Arc","trailers":[{"source":" https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=5 ","type":"Trailer"},{"source":"https://youtu.be/dQw4w9WgXcQ"},{"source":"https://www.youtube.com/live/abcdefghijk"}]}"#.utf8)
         XCTAssertEqual(try JSONDecoder().decode(MetaPreview.self, from: data).youtubeTrailerIDs, ["dQw4w9WgXcQ", "abcdefghijk"])
