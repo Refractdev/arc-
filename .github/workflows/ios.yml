@@ -55,9 +55,23 @@ jobs:
             build
 
       - name: Package unsigned IPA
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
         run: |
           APP_PATH="ios/build/Build/Products/Release-iphoneos/arc.app"
           test -d "$APP_PATH"
+          python3 - "$APP_PATH/Info.plist" <<'PY'
+          import os, plistlib, sys
+          plist_path = sys.argv[1]
+          token = os.environ.get("TMDB_API_KEY", "").strip()
+          if not token:
+              raise SystemExit("TMDB_API_KEY secret is required to package the IPA")
+          with open(plist_path, "rb") as handle:
+              info = plistlib.load(handle)
+          info["TMDB_API_KEY"] = token
+          with open(plist_path, "wb") as handle:
+              plistlib.dump(info, handle, sort_keys=False)
+          PY
           mkdir -p Payload
           cp -R "$APP_PATH" Payload/
           zip -qry arc-unsigned.ipa Payload
