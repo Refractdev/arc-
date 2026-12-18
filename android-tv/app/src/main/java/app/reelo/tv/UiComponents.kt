@@ -40,19 +40,34 @@ val ReeloSurface = Color(0xFF202023)
 fun MediaArtwork(url: String, modifier: Modifier = Modifier) {
     val match = Regex("/(poster|background)/[^/]+/(tt[0-9]+)/").find(url)
     val resource = when (match?.let { "${it.groupValues[1]}_${it.groupValues[2]}" }) {
+        "background_tt0080684" -> R.drawable.background_tt0080684
+        "background_tt0107290" -> R.drawable.background_tt0107290
+        "background_tt0133093" -> R.drawable.background_tt0133093
+        "background_tt0167260" -> R.drawable.background_tt0167260
+        "background_tt0241527" -> R.drawable.background_tt0241527
+        "background_tt0245429" -> R.drawable.background_tt0245429
+        "background_tt0381061" -> R.drawable.background_tt0381061
+        "background_tt0418279" -> R.drawable.background_tt0418279
         "background_tt0468569" -> R.drawable.background_tt0468569
         "background_tt0816692" -> R.drawable.background_tt0816692
         "background_tt0903747" -> R.drawable.background_tt0903747
+        "background_tt0910970" -> R.drawable.background_tt0910970
+        "background_tt10366206" -> R.drawable.background_tt10366206
         "background_tt11198330" -> R.drawable.background_tt11198330
         "background_tt1160419" -> R.drawable.background_tt1160419
         "background_tt13443470" -> R.drawable.background_tt13443470
         "background_tt1475582" -> R.drawable.background_tt1475582
         "background_tt15239678" -> R.drawable.background_tt15239678
         "background_tt15398776" -> R.drawable.background_tt15398776
+        "background_tt1596343" -> R.drawable.background_tt1596343
         "background_tt1877830" -> R.drawable.background_tt1877830
+        "background_tt2103281" -> R.drawable.background_tt2103281
+        "background_tt3315342" -> R.drawable.background_tt3315342
         "background_tt3322312" -> R.drawable.background_tt3322312
+        "background_tt3731562" -> R.drawable.background_tt3731562
         "background_tt4154796" -> R.drawable.background_tt4154796
         "background_tt4574334" -> R.drawable.background_tt4574334
+        "background_tt4912910" -> R.drawable.background_tt4912910
         "background_tt8111088" -> R.drawable.background_tt8111088
         "background_tt9140554" -> R.drawable.background_tt9140554
         "background_tt9362722" -> R.drawable.background_tt9362722

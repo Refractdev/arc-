@@ -115,7 +115,7 @@ fun ReeloApp() {
                     onProfile = { page = Page.PROFILES },
                     onTab = ::selectTab,
                 ) {
-                    val all = (Seed.titles + movies + series).distinctBy { it.id }
+                    val all = (Seed.titles + movies + series + UniverseCatalog.titles).distinctBy { it.id }
                     when (page) {
                         Page.HOME -> BrowsePage(
                             heading = "Início", hero = Seed.titles[5],
@@ -126,7 +126,7 @@ fun ReeloApp() {
                         Page.SERIES -> BrowsePage("Séries", Seed.titles[8], listOf("Séries populares" to series.ifEmpty { all.filter { it.isSeries } }.take(18), "Drama e mistério" to all.filter { it.isSeries && it.genres.any { g -> g.contains("Drama") || g.contains("Mistério") } }, "Universos de séries" to all.filter { it.isSeries }), ::openDetail, { openDetail(it) }, { saved = store.toggleSaved(profileId, it.id) }, saved, { store.progress(profileId, it.id) })
                         Page.FILMS -> BrowsePage("Filmes", Seed.titles[0], listOf("Filmes populares" to movies.ifEmpty { all.filterNot { it.isSeries } }.take(18), "Grandes histórias" to all.filterNot { it.isSeries }, "Ação e aventura" to all.filter { !it.isSeries && it.genres.any { g -> g.contains("Ação") || g.contains("Aventura") } }), ::openDetail, { openDetail(it) }, { saved = store.toggleSaved(profileId, it.id) }, saved, { store.progress(profileId, it.id) })
                         Page.CATALOGS -> CatalogsPage(movies.ifEmpty { all.filterNot { it.isSeries } }, series.ifEmpty { all.filter { it.isSeries } }, ::openDetail)
-                        Page.UNIVERSES -> UniversesPage(Seed.universes, Seed.titles, onOpen = { universe = it; page = Page.UNIVERSE })
+                        Page.UNIVERSES -> UniversesPage(UniverseCatalog.universes, all, onOpen = { universe = it; page = Page.UNIVERSE })
                         Page.UNIVERSE -> universe?.let { u -> UniversePage(u, all, ::openDetail, ::back) }
                         Page.SEARCH -> SearchPage(all, ::openDetail)
                         Page.LIST -> ListPage(all.filter { saved.contains(it.id) }, onDetail = ::openDetail, onExplore = { page = Page.CATALOGS })

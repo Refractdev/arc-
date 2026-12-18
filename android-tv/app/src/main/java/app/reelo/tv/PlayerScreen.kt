@@ -47,22 +47,35 @@ fun PlayerScreen(title: Title, episode: Episode?, source: Source?, initialProgre
     var isPlaying by remember { mutableStateOf(false) }
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
+    var speed by remember { mutableFloatStateOf(1f) }
+    var speedPanel by remember { mutableStateOf(false) }
     var loadedSource by remember { mutableStateOf(false) }
+    var prepareStartedAt by remember { mutableLongStateOf(0L) }
     var interaction by remember { mutableIntStateOf(0) }
     val videoFocus = remember { FocusRequester() }
     LaunchedEffect(controls) { if (!controls) videoFocus.requestFocus() }
 
     DisposableEffect(player) {
         val listener = object : Player.Listener {
+            override fun onRenderedFirstFrame() {
+                if (prepareStartedAt > 0) {
+                    android.util.Log.d("ReeloPlayback", "prepareToFirstFrameMs=${android.os.SystemClock.elapsedRealtime() - prepareStartedAt}")
+                    prepareStartedAt = 0
+                }
+            }
             override fun onIsPlayingChanged(playing: Boolean) { isPlaying = playing }
             override fun onPlayerError(error: PlaybackException) { playbackError = error.message ?: "Esta fonte não pode ser reproduzida."; controls = true }
         }
         player.addListener(listener)
-        onDispose { onProgress(player.currentPosition.coerceAtLeast(0)); player.removeListener(listener); player.release() }
+        onDispose {
+            if (player.currentPosition > 0) onProgress(player.currentPosition)
+            player.removeListener(listener); player.release()
+        }
     }
     LaunchedEffect(source?.url) {
         if (source != null) {
             playbackError = null
+            prepareStartedAt = android.os.SystemClock.elapsedRealtime()
             val resumePosition = if (loadedSource) player.currentPosition.coerceAtLeast(0) else initialProgress
             player.setMediaItem(MediaItem.fromUri(source.url))
             player.prepare()
@@ -79,11 +92,12 @@ fun PlayerScreen(title: Title, episode: Episode?, source: Source?, initialProgre
             delay(1000)
         }
     }
-    LaunchedEffect(controls, sourcePanel, isPlaying, interaction) {
-        if (controls && !sourcePanel && isPlaying) { delay(5500); controls = false }
+    LaunchedEffect(controls, sourcePanel, speedPanel, isPlaying, interaction) {
+        if (controls && !sourcePanel && !speedPanel && isPlaying) { delay(5500); controls = false }
     }
     BackHandler {
         when {
+            speedPanel -> speedPanel = false
             sourcePanel -> sourcePanel = false
             controls -> controls = false
             else -> onBack()
@@ -112,26 +126,17 @@ fun PlayerScreen(title: Title, episode: Episode?, source: Source?, initialProgre
             }
         }
         if (controls && playbackError == null && source != null) {
-            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(180.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .92f)))))
-            Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 48.dp, end = 48.dp, bottom = 32.dp)) {
-                Text(title.name + (episode?.let { " · T${it.season}:E${it.number}" } ?: ""), color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(11.dp))
-                val progress = if (duration > 0) position.toFloat() / duration else 0f
-                Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(3.dp)).background(Color(0xFF777777))) {
-                    Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).fillMaxHeight().background(ReeloRed))
-                }
-                Spacer(Modifier.height(7.dp))
-                Text("${timeLabel(position)}  /  ${timeLabel(duration)}", color = ReeloMuted, fontSize = 13.sp)
-                Spacer(Modifier.height(11.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TvAction("−10 s", onClick = { player.seekTo((player.currentPosition - 10_000).coerceAtLeast(0)) })
-                    TvAction(if (isPlaying) "Pausar" else "Reproduzir", onClick = { if (isPlaying) player.pause() else player.play() }, primary = true)
-                    TvAction("+10 s", onClick = { player.seekTo(player.currentPosition + 10_000) })
-                    TvAction("Fontes", onClick = { sourcePanel = true })
-                    TvAction("Sair", onClick = onBack)
-                }
+            PlayerChrome(title.name, episode?.let { "T${it.season}:E${it.number}" }.orEmpty(), position, duration, isPlaying, speed,
+                onToggle = { if (player.isPlaying) player.pause() else player.play() },
+                onSeek = { delta -> player.seekTo((player.currentPosition + delta).coerceIn(0, if (duration > 0) duration else Long.MAX_VALUE)) },
+                onSources = { sourcePanel = true }, onSpeed = { speedPanel = true }, onExit = onBack)
+        }
+        if (speedPanel) {
+            androidx.compose.ui.window.Dialog(onDismissRequest = { speedPanel = false }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+                PlaybackSpeedPicker(speed, onSelect = { value -> speed = value; player.setPlaybackSpeed(value); speedPanel = false }, onBack = { speedPanel = false })
             }
         }
+
         if (sourcePanel) {
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .52f)))
             Column(Modifier.align(Alignment.CenterEnd).padding(end = 48.dp, top = 27.dp, bottom = 27.dp).width(402.dp).fillMaxHeight().clip(RoundedCornerShape(13.dp)).background(Color(0xFF1A1A1D)).padding(20.dp)) {

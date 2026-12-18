@@ -40,7 +40,7 @@ fun AppShell(page: Page, profile: Profile, onProfile: () -> Unit, onTab: (Page) 
             Row(Modifier.fillMaxWidth().height(84.dp).padding(start = 48.dp, end = 48.dp, top = 24.dp), verticalAlignment = Alignment.CenterVertically) {
                 var profileFocused by remember { mutableStateOf(false) }
                 Box(Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)).background(Color(profile.color.toInt())).onFocusChanged { profileFocused = it.isFocused }.clickable(onClick = onProfile).then(if (profileFocused) Modifier.border(2.dp, Color.White, RoundedCornerShape(8.dp)) else Modifier), contentAlignment = Alignment.Center) {
-                    Text(profile.name.take(1).uppercase(), color = Color.White, fontWeight = FontWeight.Black, fontSize = 21.sp)
+                    ProfileAvatar(profile.color, 36.dp)
                 }
                 Spacer(Modifier.width(20.dp))
                 IconButtonTv("Pesquisar", onClick = { onTab(Page.SEARCH) }) { Icon(Icons.Default.Search, null, tint = Color.White, modifier = Modifier.size(22.dp)) }
@@ -84,7 +84,7 @@ fun ProfilesScreen(profiles: List<Profile>, activeId: String, onSelect: (Profile
             profiles.forEach { profile ->
                 var focused by remember { mutableStateOf(false) }
                 Row(Modifier.fillMaxWidth().height(72.dp).then(if (profile.id == activeId) Modifier.focusRequester(initialFocus) else Modifier).onFocusChanged { focused = it.isFocused }.clickable { if (managing && profiles.size > 1) pendingDelete = profile else if (!managing) onSelect(profile) }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(58.dp).clip(RoundedCornerShape(8.dp)).background(Color(profile.color.toInt())).then(if (focused) Modifier.border(3.dp, Color.White, RoundedCornerShape(8.dp)) else Modifier), contentAlignment = Alignment.Center) { Text(profile.name.take(1).uppercase(), color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Black) }
+                    Box(Modifier.size(58.dp).clip(RoundedCornerShape(8.dp)).background(Color(profile.color.toInt())).then(if (focused) Modifier.border(3.dp, Color.White, RoundedCornerShape(8.dp)) else Modifier), contentAlignment = Alignment.Center) { ProfileAvatar(profile.color) }
                     Spacer(Modifier.width(18.dp))
                     Text(profile.name, color = if (focused) Color.White else ReeloMuted, fontSize = if (focused) 23.sp else 19.sp, fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium)
                     if (managing) { Spacer(Modifier.width(10.dp)); Icon(Icons.Default.Delete, "Eliminar", tint = ReeloMuted, modifier = Modifier.size(18.dp)) }
@@ -173,7 +173,7 @@ fun CatalogsPage(movies: List<Title>, series: List<Title>, onDetail: (Title) -> 
 fun UniversesPage(universes: List<Universe>, titles: List<Title>, onOpen: (Universe) -> Unit) {
     Column(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 20.dp)) {
         Text("Universos", color = Color.White, fontSize = 33.sp, fontWeight = FontWeight.Bold)
-        Text("Histórias que continuam para lá de um só título", color = ReeloMuted, fontSize = 17.sp)
+        Text("${universes.size} universos · Histórias que continuam para lá de um só título", color = ReeloMuted, fontSize = 17.sp)
         Spacer(Modifier.height(20.dp))
         LazyVerticalGrid(columns = GridCells.Fixed(3), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             items(universes) { u ->
@@ -181,7 +181,7 @@ fun UniversesPage(universes: List<Universe>, titles: List<Title>, onOpen: (Unive
                 var focused by remember { mutableStateOf(false) }
                 Box(Modifier.height(155.dp).clip(RoundedCornerShape(10.dp)).onFocusChanged { focused = it.isFocused }.clickable { onOpen(u) }.then(if (focused) Modifier.border(2.dp, Color.White, RoundedCornerShape(10.dp)) else Modifier)) {
                     Backdrop(hero?.backdrop.orEmpty(), Modifier.fillMaxSize())
-                    Text(u.name, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.BottomStart).padding(16.dp))
+                    Column(Modifier.align(Alignment.BottomStart).padding(16.dp)) { Text(u.name, color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold); Text("${u.ids.size} títulos", color = ReeloMuted, fontSize = 13.sp) }
                 }
             }
         }

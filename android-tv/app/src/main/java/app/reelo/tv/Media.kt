@@ -20,10 +20,15 @@ data class Title(
     val logo: String = "",
     val runtime: String = "",
     val videos: List<Episode> = emptyList(),
+    val cast: List<String> = emptyList(),
+    val directors: List<String> = emptyList(),
+    val country: String = "",
+    val awards: String = "",
+    val trailerId: String = "",
 ) {
     val isSeries get() = type == "series"
     val typeLabel get() = if (isSeries) "Série" else "Filme"
-    val metaLine get() = listOf(year, typeLabel, genres.take(2).joinToString(" · "), rating.takeIf { it.isNotBlank() }?.let { "★ $it" } ?: "").filter { it.isNotBlank() }.joinToString("  ·  ")
+    val metaLine get() = listOf(year, typeLabel, runtime, genres.take(2).joinToString(" · "), rating.takeIf { it.isNotBlank() }?.let { "★ $it" } ?: "").filter { it.isNotBlank() }.joinToString("  ·  ")
 }
 
 data class Episode(val season: Int, val number: Int, val name: String, val description: String = "", val thumbnail: String = "", val duration: String = "")
@@ -94,7 +99,7 @@ class CatalogRepository {
             parse(meta, title.type)?.let { parsed ->
                 parsed.copy(
                     name = title.name.takeIf { it.isNotBlank() } ?: parsed.name,
-                    description = title.description.takeIf { it.isNotBlank() } ?: parsed.description,
+                    description = title.description.takeIf { it.length >= parsed.description.length } ?: parsed.description,
                     videos = (meta.optJSONArray("videos")?.let { array ->
                         (0 until array.length()).mapNotNull { i ->
                             val v = array.optJSONObject(i) ?: return@mapNotNull null
@@ -131,7 +136,11 @@ class CatalogRepository {
         return Title(id, name, type, year, meta.optString("description"), genres,
             meta.optString("imdbRating"), meta.optString("poster", "https://images.metahub.space/poster/medium/$id/img"),
             meta.optString("background", "https://images.metahub.space/background/large/$id/img"),
-            meta.optString("logo", "https://images.metahub.space/logo/medium/$id/img"), meta.optString("runtime"))
+            meta.optString("logo", "https://images.metahub.space/logo/medium/$id/img"), meta.optString("runtime"),
+            cast = meta.optJSONArray("cast")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList(),
+            directors = meta.optJSONArray("director")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList(),
+            country = meta.optString("country"), awards = meta.optString("awards"),
+            trailerId = meta.optJSONArray("trailerStreams")?.optJSONObject(0)?.optString("ytId") ?: meta.optJSONArray("trailers")?.optJSONObject(0)?.optString("source").orEmpty())
     }
 }
 
