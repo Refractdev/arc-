@@ -152,9 +152,14 @@ class ReeloStore(context: Context) {
         }.getOrDefault(emptyList())
     }
     fun saveProfiles(profiles: List<Profile>) {
+        val removed = profiles().map { it.id }.toSet() - profiles.map { it.id }.toSet()
+        val editor = prefs.edit()
+        removed.forEach { id ->
+            prefs.all.keys.filter { it == "saved_$id" || it.startsWith("progress_${id}_") }.forEach(editor::remove)
+        }
         val a = org.json.JSONArray()
         profiles.forEach { p -> a.put(JSONObject().put("id", p.id).put("name", p.name).put("color", p.color)) }
-        prefs.edit().putString("profiles", a.toString()).apply()
+        editor.putString("profiles", a.toString()).apply()
     }
     fun saved(profileId: String): Set<String> = prefs.getStringSet("saved_$profileId", emptySet()) ?: emptySet()
     fun toggleSaved(profileId: String, id: String): Set<String> {

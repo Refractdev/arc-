@@ -44,17 +44,23 @@ fun ReeloApp() {
     var playingSource by remember { mutableStateOf<Source?>(null) }
     var addonUrl by remember { mutableStateOf(store.addonUrl) }
     var autoPlay by remember { mutableStateOf(false) }
+    val detailStack = remember { mutableStateListOf<Title>() }
 
     LaunchedEffect(Unit) {
         movies = repository.catalog("movie")
         series = repository.catalog("series")
     }
     LaunchedEffect(title?.id) {
-        title?.let { title = repository.detail(it) }
+        title?.let {
+            val detailed = repository.detail(it)
+            title = detailed
+            if (detailed.isSeries && episode == null) episode = detailed.videos.firstOrNull { video -> video.season > 0 }
+        }
     }
     LaunchedEffect(title?.id, episode, addonUrl) {
         val current = title ?: return@LaunchedEffect
-        if (addonUrl.isBlank()) { sources = emptyList(); return@LaunchedEffect }
+        if (addonUrl.isBlank()) { sources = emptyList(); autoPlay = false; return@LaunchedEffect }
+        if (current.isSeries && episode == null) { sources = emptyList(); return@LaunchedEffect }
         loadingSources = true
         sources = repository.streams(current, addonUrl, episode)
         loadingSources = false
@@ -64,9 +70,16 @@ fun ReeloApp() {
         }
     }
 
-    fun openDetail(item: Title) { if (page != Page.DETAIL) origin = page; title = item; episode = null; autoPlay = false; sources = emptyList(); page = Page.DETAIL }
+    fun openDetail(item: Title) {
+        if (page != Page.DETAIL) { origin = page; detailStack.clear() }
+        else title?.let { detailStack.add(it) }
+        title = item; episode = null; autoPlay = false; sources = emptyList(); page = Page.DETAIL
+    }
     fun selectTab(next: Page) { page = next }
     fun back() {
+        if (page == Page.DETAIL && detailStack.isNotEmpty()) {
+            title = detailStack.removeAt(detailStack.lastIndex); episode = null; sources = emptyList(); return
+        }
         page = when (page) {
             Page.PLAYER -> Page.DETAIL
             Page.DETAIL -> origin
@@ -76,7 +89,7 @@ fun ReeloApp() {
             else -> Page.HOME
         }
     }
-    BackHandler { back() }
+    BackHandler(enabled = page != Page.PROFILES) { back() }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         when (page) {

@@ -26,6 +26,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -42,11 +45,12 @@ fun AppShell(page: Page, profile: Profile, onProfile: () -> Unit, onTab: (Page) 
                 Spacer(Modifier.width(20.dp))
                 IconButtonTv("Pesquisar", onClick = { onTab(Page.SEARCH) }) { Icon(Icons.Default.Search, null, tint = Color.White, modifier = Modifier.size(22.dp)) }
                 Spacer(Modifier.width(8.dp))
-                listOf(Page.HOME to "Início", Page.SERIES to "Séries", Page.FILMS to "Filmes", Page.CATALOGS to "Catálogos", Page.UNIVERSES to "Universos", Page.LIST to "A minha lista").forEach { (target, label) ->
-                    NavPill(label, page == target || (page == Page.UNIVERSE && target == Page.UNIVERSES), onClick = { onTab(target) })
-                    Spacer(Modifier.width(3.dp))
+                LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(3.dp), contentPadding = PaddingValues(horizontal = 4.dp)) {
+                    items(listOf(Page.HOME to "Início", Page.SERIES to "Séries", Page.FILMS to "Filmes", Page.CATALOGS to "Catálogos", Page.UNIVERSES to "Universos", Page.LIST to "A minha lista")) { (target, label) ->
+                        NavPill(label, page == target || (page == Page.UNIVERSE && target == Page.UNIVERSES), onClick = { onTab(target) })
+                    }
                 }
-                Spacer(Modifier.weight(1f))
+                Spacer(Modifier.width(12.dp))
                 ReeloMark(34.dp)
                 Spacer(Modifier.width(12.dp))
                 IconButtonTv("Definições", onClick = { onTab(Page.SETTINGS) }) { Icon(Icons.Default.Settings, null, tint = Color.White, modifier = Modifier.size(22.dp)) }
@@ -59,7 +63,7 @@ fun AppShell(page: Page, profile: Profile, onProfile: () -> Unit, onTab: (Page) 
 @Composable
 fun IconButtonTv(label: String, onClick: () -> Unit, icon: @Composable () -> Unit) {
     var focused by remember { mutableStateOf(false) }
-    Box(Modifier.size(40.dp).clip(RoundedCornerShape(50)).background(if (focused) Color(0xFF454548) else Color.Transparent).onFocusChanged { focused = it.isFocused }.clickable(onClick = onClick), contentAlignment = Alignment.Center) { icon() }
+    Box(Modifier.size(44.dp).semantics { contentDescription = label }.clip(RoundedCornerShape(50)).background(if (focused) Color(0xFF454548) else Color.Transparent).onFocusChanged { focused = it.isFocused }.clickable(onClick = onClick), contentAlignment = Alignment.Center) { icon() }
 }
 
 @Composable
@@ -72,8 +76,8 @@ fun ProfilesScreen(profiles: List<Profile>, activeId: String, onSelect: (Profile
     LaunchedEffect(activeId) { initialFocus.requestFocus() }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         Backdrop(Seed.titles[5].backdrop, Modifier.fillMaxSize())
-        Column(Modifier.fillMaxHeight().width(420.dp).padding(start = 55.dp, top = 36.dp, bottom = 30.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) { ReeloMark(39.dp); Spacer(Modifier.width(11.dp)); Text("reelo", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Black) }
+        Column(Modifier.fillMaxHeight().width(420.dp).padding(start = 55.dp, top = 36.dp, bottom = 30.dp).verticalScroll(rememberScrollState())) {
+            Row(verticalAlignment = Alignment.CenterVertically) { ReeloMark(46.dp); Spacer(Modifier.width(12.dp)); Image(painterResource(R.drawable.reelo_wordmark), "Reelo", modifier = Modifier.width(132.dp).height(42.dp)) }
             Spacer(Modifier.height(30.dp))
             Text(if (managing) "Gerir perfis" else "Quem está a ver?", color = Color.White, fontSize = 31.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(14.dp))

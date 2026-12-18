@@ -3,6 +3,7 @@ package app.reelo.tv
 import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -22,6 +23,8 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -45,6 +48,9 @@ fun PlayerScreen(title: Title, episode: Episode?, source: Source?, initialProgre
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
     var loadedSource by remember { mutableStateOf(false) }
+    var interaction by remember { mutableIntStateOf(0) }
+    val videoFocus = remember { FocusRequester() }
+    LaunchedEffect(controls) { if (!controls) videoFocus.requestFocus() }
 
     DisposableEffect(player) {
         val listener = object : Player.Listener {
@@ -73,7 +79,7 @@ fun PlayerScreen(title: Title, episode: Episode?, source: Source?, initialProgre
             delay(1000)
         }
     }
-    LaunchedEffect(controls, sourcePanel, isPlaying) {
+    LaunchedEffect(controls, sourcePanel, isPlaying, interaction) {
         if (controls && !sourcePanel && isPlaying) { delay(5500); controls = false }
     }
     BackHandler {
@@ -85,12 +91,18 @@ fun PlayerScreen(title: Title, episode: Episode?, source: Source?, initialProgre
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black).onPreviewKeyEvent { event ->
-        if (!controls && event.type == KeyEventType.KeyDown && event.key in listOf(Key.DirectionCenter, Key.Enter, Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight)) {
+        if (event.type == KeyEventType.KeyDown) interaction++
+        if (event.type == KeyEventType.KeyDown && event.key == Key.MediaPlayPause) {
+            if (player.isPlaying) player.pause() else player.play()
+            controls = true
+            true
+        } else if (!controls && event.type == KeyEventType.KeyDown && event.key in listOf(Key.DirectionCenter, Key.Enter, Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight)) {
             controls = true
             true
         } else false
     }) {
         AndroidView(factory = { PlayerView(it).apply { this.player = player; useController = false; layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT) } }, modifier = Modifier.fillMaxSize())
+        if (!controls) Box(Modifier.fillMaxSize().focusRequester(videoFocus).focusable())
         if (playbackError != null || source == null) {
             Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 ReeloMark(58.dp)

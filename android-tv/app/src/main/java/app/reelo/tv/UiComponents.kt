@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -34,6 +35,48 @@ val ReeloRed = Color(0xFFE50914)
 val ReeloWhite = Color.White
 val ReeloMuted = Color(0xFFB3B3B3)
 val ReeloSurface = Color(0xFF202023)
+
+@Composable
+fun MediaArtwork(url: String, modifier: Modifier = Modifier) {
+    val match = Regex("/(poster|background)/[^/]+/(tt[0-9]+)/").find(url)
+    val resource = when (match?.let { "${it.groupValues[1]}_${it.groupValues[2]}" }) {
+        "background_tt0468569" -> R.drawable.background_tt0468569
+        "background_tt0816692" -> R.drawable.background_tt0816692
+        "background_tt0903747" -> R.drawable.background_tt0903747
+        "background_tt11198330" -> R.drawable.background_tt11198330
+        "background_tt1160419" -> R.drawable.background_tt1160419
+        "background_tt13443470" -> R.drawable.background_tt13443470
+        "background_tt1475582" -> R.drawable.background_tt1475582
+        "background_tt15239678" -> R.drawable.background_tt15239678
+        "background_tt15398776" -> R.drawable.background_tt15398776
+        "background_tt1877830" -> R.drawable.background_tt1877830
+        "background_tt3322312" -> R.drawable.background_tt3322312
+        "background_tt4154796" -> R.drawable.background_tt4154796
+        "background_tt4574334" -> R.drawable.background_tt4574334
+        "background_tt8111088" -> R.drawable.background_tt8111088
+        "background_tt9140554" -> R.drawable.background_tt9140554
+        "background_tt9362722" -> R.drawable.background_tt9362722
+        "poster_tt0468569" -> R.drawable.poster_tt0468569
+        "poster_tt0816692" -> R.drawable.poster_tt0816692
+        "poster_tt0903747" -> R.drawable.poster_tt0903747
+        "poster_tt11198330" -> R.drawable.poster_tt11198330
+        "poster_tt1160419" -> R.drawable.poster_tt1160419
+        "poster_tt13443470" -> R.drawable.poster_tt13443470
+        "poster_tt1475582" -> R.drawable.poster_tt1475582
+        "poster_tt15239678" -> R.drawable.poster_tt15239678
+        "poster_tt15398776" -> R.drawable.poster_tt15398776
+        "poster_tt1877830" -> R.drawable.poster_tt1877830
+        "poster_tt3322312" -> R.drawable.poster_tt3322312
+        "poster_tt4154796" -> R.drawable.poster_tt4154796
+        "poster_tt4574334" -> R.drawable.poster_tt4574334
+        "poster_tt8111088" -> R.drawable.poster_tt8111088
+        "poster_tt9140554" -> R.drawable.poster_tt9140554
+        "poster_tt9362722" -> R.drawable.poster_tt9362722
+        else -> 0
+    }
+    if (resource != 0) Image(painterResource(resource), contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier)
+    else AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, modifier = modifier)
+}
 
 @Composable
 fun ReeloMark(size: Dp = 36.dp) {
@@ -95,9 +138,9 @@ fun NavPill(label: String, active: Boolean, onClick: () -> Unit) {
 @Composable
 fun Backdrop(url: String, modifier: Modifier = Modifier, fade: Boolean = true) {
     Box(modifier.background(Color(0xFF17171B))) {
-        AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        MediaArtwork(url, Modifier.fillMaxSize())
         if (fade) Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = .94f), Color.Black.copy(alpha = .62f), Color.Transparent), startX = 0f)))
-        if (fade) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .28f)), startY = 0f)))
+        if (fade) Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, .55f to Color.Transparent, 1f to Color.Black)))
     }
 }
 
@@ -114,7 +157,7 @@ fun PosterCard(title: Title, onClick: () -> Unit, wide: Boolean = false, progres
                 .background(ReeloSurface)
                 .then(if (focused) Modifier.border(2.dp, Color.White, RoundedCornerShape(8.dp)) else Modifier)
         ) {
-            AsyncImage(model = if (wide) title.backdrop.ifBlank { title.poster } else title.poster.ifBlank { title.backdrop }, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            MediaArtwork(if (wide) title.backdrop.ifBlank { title.poster } else title.poster.ifBlank { title.backdrop }, Modifier.fillMaxSize())
             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(56.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .85f)))))
             if (progress > 0f) {
                 Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color.DarkGray))

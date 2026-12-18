@@ -46,7 +46,7 @@ fun DetailPage(
             Box(Modifier.fillMaxWidth().height(310.dp)) {
                 Backdrop(title.backdrop, Modifier.fillMaxSize())
                 Column(Modifier.align(Alignment.TopStart).padding(start = 48.dp, top = 32.dp)) {
-                    TvAction("Voltar", onClick = onBack, icon = { Icon(Icons.Default.ArrowBack, null, tint = Color.White, modifier = Modifier.size(18.dp)) })
+                    TvAction("Voltar", onClick = onBack)
                 }
                 Column(Modifier.align(Alignment.BottomStart).width(575.dp).padding(start = 48.dp, bottom = 17.dp)) {
                     Text(title.name, color = Color.White, fontSize = 42.sp, fontWeight = FontWeight.Black, lineHeight = 45.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -116,6 +116,8 @@ fun DetailPage(
 @Composable
 fun SettingsPage(profileName: String, addonUrl: String, onUrlChange: (String) -> Unit, onProfiles: () -> Unit) {
     var category by remember { mutableStateOf("Perfil") }
+    var urlDraft by remember(addonUrl) { mutableStateOf(addonUrl) }
+    var urlMessage by remember { mutableStateOf("") }
     val categories = listOf("Perfil", "Reprodução", "Idioma e legendas", "Fontes e addons", "Dados", "Sobre")
     Row(Modifier.fillMaxSize().padding(start = 48.dp, end = 48.dp, top = 20.dp)) {
         Column(Modifier.width(245.dp)) {
@@ -144,7 +146,16 @@ fun SettingsPage(profileName: String, addonUrl: String, onUrlChange: (String) ->
                 "Fontes e addons" -> {
                     Text("URL do addon Stremio", color = ReeloMuted, fontSize = 17.sp)
                     Spacer(Modifier.height(7.dp))
-                    OutlinedTextField(value = addonUrl, onValueChange = onUrlChange, label = { Text("https://…/manifest.json") }, singleLine = true, modifier = Modifier.fillMaxWidth(), colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White, focusedBorderColor = Color.White, unfocusedBorderColor = Color.DarkGray, focusedLabelColor = ReeloMuted, unfocusedLabelColor = ReeloMuted, cursorColor = ReeloRed))
+                    OutlinedTextField(value = urlDraft, onValueChange = { urlDraft = it; urlMessage = "" }, label = { Text("https://…/manifest.json") }, singleLine = true, modifier = Modifier.fillMaxWidth(), colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White, focusedBorderColor = Color.White, unfocusedBorderColor = Color.DarkGray, focusedLabelColor = ReeloMuted, unfocusedLabelColor = ReeloMuted, cursorColor = ReeloRed))
+                    Spacer(Modifier.height(12.dp))
+                    TvAction("Guardar fonte", onClick = {
+                        val value = urlDraft.trim()
+                        val uri = android.net.Uri.parse(value)
+                        if (value.isEmpty() || (uri.scheme == "https" && !uri.host.isNullOrBlank() && uri.path?.endsWith("/manifest.json") == true)) {
+                            onUrlChange(value); urlMessage = "Guardado"
+                        } else urlMessage = "Usa um URL HTTPS terminado em /manifest.json."
+                    }, primary = true)
+                    if (urlMessage.isNotBlank()) Text(urlMessage, color = ReeloMuted, fontSize = 14.sp)
                     Spacer(Modifier.height(11.dp))
                     Text("A Reelo procura fontes diretas neste addon. Algumas fontes exigem serviços externos e podem não ser reproduzíveis nesta TV.", color = ReeloMuted, fontSize = 15.sp, lineHeight = 20.sp)
                 }
@@ -156,12 +167,12 @@ fun SettingsPage(profileName: String, addonUrl: String, onUrlChange: (String) ->
 }
 
 @Composable
-private fun SettingRow(label: String, value: String, onClick: () -> Unit = {}) {
+private fun SettingRow(label: String, value: String, onClick: (() -> Unit)? = null) {
     var focused by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().padding(bottom = 7.dp).height(64.dp).clip(RoundedCornerShape(9.dp)).background(if (focused) Color(0xFF303033) else Color(0xFF1A1A1C)).onFocusChanged { focused = it.isFocused }.clickable(onClick = onClick).padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(bottom = 7.dp).height(64.dp).clip(RoundedCornerShape(9.dp)).background(if (focused) Color(0xFF303033) else Color(0xFF1A1A1C)).onFocusChanged { focused = it.isFocused }.then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Medium)
         Spacer(Modifier.weight(1f))
         Text(value, color = ReeloMuted, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Spacer(Modifier.width(6.dp)); Icon(Icons.Default.ChevronRight, null, tint = ReeloMuted, modifier = Modifier.size(18.dp))
+        if (onClick != null) { Spacer(Modifier.width(6.dp)); Icon(Icons.Default.KeyboardArrowRight, null, tint = ReeloMuted, modifier = Modifier.size(18.dp)) }
     }
 }
