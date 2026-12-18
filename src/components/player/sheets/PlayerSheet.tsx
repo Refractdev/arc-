@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 
 interface PlayerSheetProps {
@@ -10,6 +10,28 @@ interface PlayerSheetProps {
 
 export const PlayerSheet: React.FC<PlayerSheetProps> = ({ title, onClose, children, className = '' }) => {
   const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
+  const sheetRef = useRef<HTMLElement>(null);
+  const triggerRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    triggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const sheet = sheetRef.current;
+    const firstControl = sheet?.querySelector<HTMLElement>('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+    firstControl?.focus({ preventScroll: true });
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Tab' || !sheet) return;
+      const controls = Array.from(sheet.querySelectorAll<HTMLElement>('button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'));
+      if (!controls.length) return;
+      const first = controls[0];
+      const last = controls[controls.length - 1];
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      triggerRef.current?.focus({ preventScroll: true });
+    };
+  }, []);
   const onSwipeStart = (event: React.TouchEvent<HTMLElement>) => {
     const touch = event.touches[0];
     swipeStartRef.current = touch ? { x: touch.clientX, y: touch.clientY } : null;
@@ -21,8 +43,7 @@ export const PlayerSheet: React.FC<PlayerSheetProps> = ({ title, onClose, childr
     if (!start || !touch) return;
     const dx = touch.clientX - start.x;
     const dy = touch.clientY - start.y;
-    const sidePanel = window.matchMedia('(min-width: 641px) and (orientation: landscape)').matches;
-    if (sidePanel ? dx > 80 && Math.abs(dx) > Math.abs(dy) : dy > 80 && Math.abs(dy) > Math.abs(dx)) onClose();
+    if (dy > 80 && Math.abs(dy) > Math.abs(dx)) onClose();
   };
 
   return (
@@ -32,6 +53,8 @@ export const PlayerSheet: React.FC<PlayerSheetProps> = ({ title, onClose, childr
         role="dialog"
         aria-modal="true"
         aria-label={title}
+        ref={sheetRef}
+        tabIndex={-1}
         className={`arc-player-sheet absolute flex flex-col ${className}`}
         onClick={(event) => event.stopPropagation()}
       >

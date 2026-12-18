@@ -1489,6 +1489,7 @@ export const PlayerShell: React.FC<VideoPlayerProps> = ({
               <button
                 type="button"
                 key={stream.id}
+                aria-pressed={index === selectedStreamIndex}
                 className={'arc-player-source-row ' + (index === selectedStreamIndex ? 'is-selected' : '')}
                 onClick={() => chooseSource(index)}
               >

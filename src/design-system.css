@@ -1149,7 +1149,7 @@
 .arc-player-shell .arc-player-toast { position:absolute; z-index:90; left:50%; bottom:calc(env(safe-area-inset-bottom) + 32px); transform:translateX(-50%); padding:11px 17px; border:1px solid rgba(255,255,255,.14); border-radius:999px; color:white; background:rgba(20,20,22,.94); font-size:13px; box-shadow:0 8px 30px rgba(0,0,0,.38); }
 .arc-player-shell .arc-player-sheet-layer { pointer-events:auto; touch-action:pan-y; }
 .arc-player-shell .arc-player-sheet-backdrop { background:rgba(0,0,0,.68); backdrop-filter:blur(4px); }
-.arc-player-shell .arc-player-sheet { z-index:1; width:min(100%,640px); max-height:min(82dvh,860px); left:50%; bottom:0; transform:translateX(-50%); padding:12px 20px max(22px,env(safe-area-inset-bottom)); overflow:hidden; border:1px solid rgba(255,255,255,.12); border-bottom:0; border-radius:22px 22px 0 0; color:#fff; background:#171719; box-shadow:0 -20px 70px rgba(0,0,0,.5); animation:arc-sheet-up 260ms var(--ease-out) both; }
+.arc-player-shell .arc-player-sheet { z-index:1; box-sizing:border-box; width:min(100%,640px); max-width:calc(100vw - env(safe-area-inset-left) - env(safe-area-inset-right)); max-height:min(82dvh,860px); left:50%; bottom:0; transform:translateX(-50%); padding:12px 20px max(22px,env(safe-area-inset-bottom)); overflow:hidden; border:1px solid rgba(255,255,255,.12); border-bottom:0; border-radius:22px 22px 0 0; color:#fff; background:#171719; box-shadow:0 -20px 70px rgba(0,0,0,.5); animation:arc-player-sheet-up 260ms var(--ease-out) both; }
 .arc-player-shell .arc-player-sheet-handle { width:38px; height:4px; margin:0 auto 12px; border-radius:9px; background:rgba(255,255,255,.28); }
 .arc-player-shell .arc-player-sheet-header { display:flex; align-items:center; justify-content:space-between; min-height:48px; margin-bottom:10px; border-bottom:1px solid rgba(255,255,255,.1); }
 .arc-player-shell .arc-player-sheet-header h2 { margin:0; font-size:18px; }
@@ -2165,7 +2165,14 @@
    output truncation in the middle, dropping the rules below.
    Rebuilt to match the design tokens and the surrounding components.
 ------------------------------------------------------------------ */
-@keyframes arc-sheet-up { from { transform: translateY(100%); } to { transform: translateY(0); } }
+@keyframes arc-player-sheet-up { from { transform:translate(-50%,100%); } to { transform:translate(-50%,0); } }
+@media (max-width:767px) {
+  .arc-player-shell .arc-player-sheet { width:100%; padding-right:max(16px,env(safe-area-inset-right)); padding-left:max(16px,env(safe-area-inset-left)); max-height:min(82dvh,860px); }
+  .arc-player-shell .arc-player-sheet-content { flex:1 1 auto; min-height:0; -webkit-overflow-scrolling:touch; }
+  .arc-player-shell .arc-player-source-row { min-width:0; gap:9px; padding-inline:9px; }
+  .arc-player-shell .arc-player-source-row > svg { flex:0 0 auto; }
+  .arc-player-shell .arc-player-source-badge { display:none; }
+}
 @keyframes arc-toast-up { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes arc-shimmer-anim { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
 @keyframes arc-trailer-in { to { opacity: 1; } }
