@@ -37,6 +37,7 @@ data class Source(val name: String, val addon: String, val url: String, val qual
 }
 data class Profile(val id: String, val name: String, val color: Long)
 data class Universe(val name: String, val ids: List<String>, val heroId: String)
+data class WatchEntry(val title: Title, val episode: Episode?, val position: Long, val updatedAt: Long)
 
 object Seed {
     private fun title(id: String, name: String, type: String, year: String, description: String, genres: String, rating: String) = Title(
@@ -86,9 +87,9 @@ class CatalogRepository {
         } finally { connection.disconnect() }
     }
 
-    suspend fun catalog(type: String): List<Title> = withContext(Dispatchers.IO) {
+    suspend fun catalog(type: String, catalogId: String = "top"): List<Title> = withContext(Dispatchers.IO) {
         runCatching {
-            val metas = fetch("$base/catalog/$type/top.json").getJSONArray("metas")
+            val metas = fetch("$base/catalog/$type/$catalogId.json").getJSONArray("metas")
             (0 until minOf(metas.length(), 36)).mapNotNull { index -> parse(metas.getJSONObject(index), type) }
         }.getOrDefault(emptyList())
     }
@@ -164,7 +165,7 @@ class ReeloStore(context: Context) {
         val removed = profiles().map { it.id }.toSet() - profiles.map { it.id }.toSet()
         val editor = prefs.edit()
         removed.forEach { id ->
-            prefs.all.keys.filter { it == "saved_$id" || it.startsWith("progress_${id}_") }.forEach(editor::remove)
+            prefs.all.keys.filter { it == "saved_$id" || it == "history_$id" || it.startsWith("progress_${id}_") }.forEach(editor::remove)
         }
         val a = org.json.JSONArray()
         profiles.forEach { p -> a.put(JSONObject().put("id", p.id).put("name", p.name).put("color", p.color)) }
@@ -179,4 +180,31 @@ class ReeloStore(context: Context) {
     }
     fun progress(profileId: String, id: String): Long = prefs.getLong("progress_${profileId}_$id", 0)
     fun saveProgress(profileId: String, id: String, position: Long) { prefs.edit().putLong("progress_${profileId}_$id", position).apply() }
+    fun history(profileId: String): List<WatchEntry> = runCatching {
+        val a = org.json.JSONArray(prefs.getString("history_$profileId", "[]"))
+        (0 until a.length()).mapNotNull { i ->
+            val o = a.getJSONObject(i); val id = o.optString("id"); val name = o.optString("name")
+            if (id.isBlank() || name.isBlank()) return@mapNotNull null
+            val genres = o.optJSONArray("genres")?.let { g -> (0 until g.length()).map { g.optString(it) } } ?: emptyList()
+            val t = Title(id, name, o.optString("type", "movie"), o.optString("year"), genres = genres, poster = o.optString("poster"), backdrop = o.optString("backdrop"), logo = o.optString("logo"))
+            val ep = if (o.has("season") && o.has("episode")) Episode(o.optInt("season"), o.optInt("episode"), o.optString("episodeName")) else null
+            WatchEntry(t, ep, o.optLong("position"), o.optLong("updatedAt"))
+        }.sortedByDescending { it.updatedAt }
+    }.getOrDefault(emptyList())
+    fun saveWatch(profileId: String, title: Title, episode: Episode?, position: Long) {
+        if (position <= 0) return
+        val key = episode?.let { "${title.id}:${it.season}:${it.number}" } ?: title.id
+        val item = JSONObject().put("id", title.id).put("name", title.name).put("type", title.type).put("year", title.year)
+            .put("poster", title.poster).put("backdrop", title.backdrop).put("logo", title.logo)
+            .put("genres", org.json.JSONArray(title.genres)).put("position", position).put("updatedAt", System.currentTimeMillis())
+        episode?.let { item.put("season", it.season).put("episode", it.number).put("episodeName", it.name) }
+        val all = org.json.JSONArray().put(item)
+        history(profileId).filter { it.title.id != title.id }.take(49).forEach { entry ->
+            val t = entry.title
+            val o = JSONObject().put("id", t.id).put("name", t.name).put("type", t.type).put("year", t.year).put("poster", t.poster).put("backdrop", t.backdrop).put("logo", t.logo).put("genres", org.json.JSONArray(t.genres)).put("position", entry.position).put("updatedAt", entry.updatedAt)
+            entry.episode?.let { o.put("season", it.season).put("episode", it.number).put("episodeName", it.name) }
+            all.put(o)
+        }
+        prefs.edit().putLong("progress_${profileId}_$key", position).putString("history_$profileId", all.toString()).apply()
+    }
 }

@@ -89,7 +89,7 @@ fun PlayerScreen(title: Title, episode: Episode?, source: Source?, initialProgre
             position = player.currentPosition.coerceAtLeast(0)
             duration = player.duration.coerceAtLeast(0)
             if (position > 0) onProgress(position)
-            delay(1000)
+            delay(5000)
         }
     }
     LaunchedEffect(controls, sourcePanel, speedPanel, isPlaying, interaction) {
@@ -99,6 +99,7 @@ fun PlayerScreen(title: Title, episode: Episode?, source: Source?, initialProgre
         when {
             speedPanel -> speedPanel = false
             sourcePanel -> sourcePanel = false
+            playbackError != null || source == null -> onBack()
             controls -> controls = false
             else -> onBack()
         }
@@ -138,8 +139,9 @@ fun PlayerScreen(title: Title, episode: Episode?, source: Source?, initialProgre
         }
 
         if (sourcePanel) {
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .52f)))
-            Column(Modifier.align(Alignment.CenterEnd).padding(end = 48.dp, top = 27.dp, bottom = 27.dp).width(402.dp).fillMaxHeight().clip(RoundedCornerShape(13.dp)).background(Color(0xFF1A1A1D)).padding(20.dp)) {
+            androidx.compose.ui.window.Dialog(onDismissRequest = { sourcePanel = false }, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
+            Column(Modifier.padding(end = 48.dp, top = 27.dp, bottom = 27.dp).width(402.dp).fillMaxHeight().clip(RoundedCornerShape(13.dp)).background(Color(0xFF1A1A1D)).padding(20.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) { Text("Fontes", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold); Spacer(Modifier.weight(1f)); TvAction("Fechar", onClick = { sourcePanel = false }) }
                 Spacer(Modifier.height(6.dp))
                 Text("A reprodução continua na Reelo.", color = ReeloMuted, fontSize = 14.sp)
@@ -150,6 +152,8 @@ fun PlayerScreen(title: Title, episode: Episode?, source: Source?, initialProgre
                         TvAction("${candidate.quality} · ${candidate.name.take(30)}${if (candidate.url == source?.url) " ✓" else ""}", onClick = { onSource(candidate); sourcePanel = false }, modifier = Modifier.fillMaxWidth(), selected = candidate.url == source?.url)
                     }
                 }
+            }
+            }
             }
         }
     }

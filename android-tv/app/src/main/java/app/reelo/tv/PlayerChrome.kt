@@ -5,6 +5,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -18,6 +21,8 @@ import androidx.compose.ui.unit.sp
 @Composable
 fun PlayerChrome(title: String, episodeLabel: String, position: Long, duration: Long, playing: Boolean, speed: Float,
     onToggle: () -> Unit, onSeek: (Long) -> Unit, onSources: () -> Unit, onSpeed: () -> Unit, onExit: () -> Unit) {
+    val playFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { playFocus.requestFocus() }
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(300.dp).background(Brush.verticalGradient(0f to Color.Transparent, .35f to Color.Black.copy(alpha = .5f), 1f to Color.Black.copy(alpha = .96f))))
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 48.dp, end = 48.dp, bottom = 30.dp)) {
@@ -32,7 +37,7 @@ fun PlayerChrome(title: String, episodeLabel: String, position: Long, duration: 
             Spacer(Modifier.height(18.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                 TvAction("−10 s", { onSeek(-10_000) })
-                TvAction(if (playing) "Pausar" else "Reproduzir", onToggle, primary = true)
+                TvAction(if (playing) "Pausar" else "Reproduzir", onToggle, primary = true, focusRequester = playFocus)
                 TvAction("+10 s", { onSeek(10_000) })
                 TvAction("${speed}×", onSpeed)
                 TvAction("Fontes", onSources)

@@ -12,6 +12,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import java.util.UUID
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -39,6 +41,9 @@ fun ReeloApp() {
     var universe by remember { mutableStateOf<Universe?>(null) }
     var movies by remember { mutableStateOf<List<Title>>(emptyList()) }
     var series by remember { mutableStateOf<List<Title>>(emptyList()) }
+    var newMovies by remember { mutableStateOf<List<Title>>(emptyList()) }
+    var newSeries by remember { mutableStateOf<List<Title>>(emptyList()) }
+    var history by remember(profileId) { mutableStateOf(store.history(profileId)) }
     var sources by remember { mutableStateOf<List<Source>>(emptyList()) }
     var loadingSources by remember { mutableStateOf(false) }
     var playingSource by remember { mutableStateOf<Source?>(null) }
@@ -47,8 +52,11 @@ fun ReeloApp() {
     val detailStack = remember { mutableStateListOf<Title>() }
 
     LaunchedEffect(Unit) {
-        movies = repository.catalog("movie")
-        series = repository.catalog("series")
+        coroutineScope {
+            val a = async { repository.catalog("movie") }; val b = async { repository.catalog("series") }
+            val c = async { repository.catalog("movie", "year") }; val d = async { repository.catalog("series", "year") }
+            movies = a.await(); series = b.await(); newMovies = c.await(); newSeries = d.await()
+        }
     }
     LaunchedEffect(title?.id) {
         title?.let {
@@ -57,7 +65,7 @@ fun ReeloApp() {
             if (detailed.isSeries && episode == null) episode = detailed.videos.firstOrNull { video -> video.season > 0 }
         }
     }
-    LaunchedEffect(title?.id, episode, addonUrl) {
+    LaunchedEffect(title?.id, episode, addonUrl, autoPlay) {
         val current = title ?: return@LaunchedEffect
         if (addonUrl.isBlank()) { sources = emptyList(); autoPlay = false; return@LaunchedEffect }
         if (current.isSeries && episode == null) { sources = emptyList(); return@LaunchedEffect }
@@ -75,13 +83,17 @@ fun ReeloApp() {
         else title?.let { detailStack.add(it) }
         title = item; episode = null; autoPlay = false; sources = emptyList(); page = Page.DETAIL
     }
+    fun resume(entry: WatchEntry) {
+        origin = Page.HOME; detailStack.clear(); title = entry.title; episode = entry.episode
+        sources = emptyList(); autoPlay = true; page = Page.DETAIL
+    }
     fun selectTab(next: Page) { page = next }
     fun back() {
         if (page == Page.DETAIL && detailStack.isNotEmpty()) {
             title = detailStack.removeAt(detailStack.lastIndex); episode = null; sources = emptyList(); return
         }
         page = when (page) {
-            Page.PLAYER -> Page.DETAIL
+            Page.PLAYER -> { history = store.history(profileId); Page.DETAIL }
             Page.DETAIL -> origin
             Page.UNIVERSE -> Page.UNIVERSES
             Page.PROFILES -> Page.HOME
@@ -106,7 +118,7 @@ fun ReeloApp() {
             )
             Page.PLAYER -> title?.let { current ->
                 val progressId = episode?.let { "${current.id}:${it.season}:${it.number}" } ?: current.id
-                PlayerScreen(current, episode, playingSource, store.progress(profileId, progressId), onProgress = { store.saveProgress(profileId, progressId, it) }, onBack = ::back, sources = sources, onSource = { playingSource = it })
+                PlayerScreen(current, episode, playingSource, store.progress(profileId, progressId), onProgress = { store.saveWatch(profileId, current, episode, it) }, onBack = ::back, sources = sources, onSource = { playingSource = it })
             }
             else -> {
                 AppShell(
@@ -115,13 +127,16 @@ fun ReeloApp() {
                     onProfile = { page = Page.PROFILES },
                     onTab = ::selectTab,
                 ) {
-                    val all = (Seed.titles + movies + series + UniverseCatalog.titles).distinctBy { it.id }
+                    val currentYear = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).get(java.util.Calendar.YEAR)
+                    val recent = (newMovies + newSeries).filter { it.year.toIntOrNull()?.let { year -> year in (currentYear - 2)..currentYear } == true }.distinctBy { it.id }
+                    val all = (newMovies + newSeries + movies + series + Seed.titles + UniverseCatalog.titles).distinctBy { it.id }
                     when (page) {
                         Page.HOME -> BrowsePage(
-                            heading = "Início", hero = Seed.titles[5],
-                            rails = listOf("Continuar a ver" to all.filter { store.progress(profileId, it.id) > 0 }.take(12), "Populares no catálogo" to all.take(14), "Séries para descobrir" to (series.ifEmpty { Seed.titles.filter { it.isSeries } }).take(14), "Filmes para esta noite" to (movies.ifEmpty { Seed.titles.filterNot { it.isSeries } }).take(14)),
+                            heading = "Início", hero = (recent + movies + series).firstOrNull { it.backdrop.isNotBlank() } ?: Seed.titles[5],
+                            rails = listOf("Continuar a ver" to history.map { it.title }, "Novidades" to recent.take(18), "Escolhidos para ti" to Recommendations.forHistory(history, all), "Populares no catálogo" to (movies.take(9) + series.take(9)).distinctBy { it.id }, "Séries para descobrir" to (series.ifEmpty { Seed.titles.filter { it.isSeries } }).take(14), "Filmes para esta noite" to (movies.ifEmpty { Seed.titles.filterNot { it.isSeries } }).take(14)),
                             onDetail = ::openDetail, onPlay = { item -> openDetail(item); autoPlay = true }, onSave = { item -> saved = store.toggleSaved(profileId, item.id) }, saved = saved,
-                            progress = { store.progress(profileId, it.id) },
+                            progress = { item -> history.firstOrNull { it.title.id == item.id }?.position ?: store.progress(profileId, item.id) },
+                            onResume = { item -> history.firstOrNull { it.title.id == item.id }?.let(::resume) ?: openDetail(item) },
                         )
                         Page.SERIES -> BrowsePage("Séries", Seed.titles[8], listOf("Séries populares" to series.ifEmpty { all.filter { it.isSeries } }.take(18), "Drama e mistério" to all.filter { it.isSeries && it.genres.any { g -> g.contains("Drama") || g.contains("Mistério") } }, "Universos de séries" to all.filter { it.isSeries }), ::openDetail, { openDetail(it) }, { saved = store.toggleSaved(profileId, it.id) }, saved, { store.progress(profileId, it.id) })
                         Page.FILMS -> BrowsePage("Filmes", Seed.titles[0], listOf("Filmes populares" to movies.ifEmpty { all.filterNot { it.isSeries } }.take(18), "Grandes histórias" to all.filterNot { it.isSeries }, "Ação e aventura" to all.filter { !it.isSeries && it.genres.any { g -> g.contains("Ação") || g.contains("Aventura") } }), ::openDetail, { openDetail(it) }, { saved = store.toggleSaved(profileId, it.id) }, saved, { store.progress(profileId, it.id) })
@@ -135,7 +150,7 @@ fun ReeloApp() {
                             current, saved.contains(current.id), sources, loadingSources,
                             onBack = ::back,
                             onSave = { saved = store.toggleSaved(profileId, current.id) },
-                            onEpisode = { episode = it; sources = emptyList() },
+                            onEpisode = { episode = it; sources = emptyList(); autoPlay = true },
                             onPlay = { source -> playingSource = source; page = Page.PLAYER },
                             onRelated = ::openDetail,
                             related = all.filter { it.id != current.id && it.genres.any { g -> current.genres.contains(g) } }.take(8),

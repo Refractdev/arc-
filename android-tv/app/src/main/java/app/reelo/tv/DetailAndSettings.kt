@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -41,6 +42,8 @@ fun DetailPage(
     listState: LazyListState = rememberLazyListState(),
 ) {
     var showSources by remember(title.id) { mutableStateOf(false) }
+    val playFocus = remember(title.id) { FocusRequester() }
+    LaunchedEffect(title.id) { playFocus.requestFocus() }
     var expanded by remember(title.id) { mutableStateOf(false) }
     var season by remember(title.id) { mutableIntStateOf(1) }
     val seasons = title.videos.map { it.season }.distinct().sorted()
@@ -74,24 +77,14 @@ fun DetailPage(
                 }
                 Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    TvAction("Reproduzir", onClick = { sources.firstOrNull()?.let(onPlay) ?: run { showSources = true } }, primary = true, icon = { Icon(Icons.Default.PlayArrow, null, tint = Color.Black, modifier = Modifier.size(21.dp)) })
+                    TvAction("Reproduzir", onClick = { sources.firstOrNull()?.let(onPlay) ?: run { showSources = true } }, primary = true, icon = { Icon(Icons.Default.PlayArrow, null, tint = Color.Black, modifier = Modifier.size(21.dp)) }, focusRequester = playFocus)
                     ListIconButton(saved, onSave)
-                    TvAction("Fontes ${if (sources.isNotEmpty()) "(${sources.size})" else ""}", onClick = { showSources = !showSources })
                 }
                 Spacer(Modifier.height(24.dp))
                 if (showSources) {
-                    SectionTitle("Fontes de reprodução")
-                    Spacer(Modifier.height(9.dp))
                     if (loadingSources) Text("A procurar fontes…", color = ReeloMuted, fontSize = 17.sp)
                     else if (sources.isEmpty()) Text("Não há fontes diretas disponíveis. Adiciona um addon em Definições.", color = ReeloMuted, fontSize = 17.sp)
-                    else sources.forEach { source ->
-                        var focused by remember { mutableStateOf(false) }
-                        Row(Modifier.fillMaxWidth(.7f).padding(bottom = 7.dp).clip(RoundedCornerShape(9.dp)).background(if (focused) Color(0xFF353538) else ReeloSurface).onFocusChanged { focused = it.isFocused }.clickable { onPlay(source) }.padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.PlayArrow, null, tint = ReeloRed)
-                            Spacer(Modifier.width(9.dp))
-                            Column { Text(source.name, color = Color.White, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis); Text("${source.addon} · ${source.quality}", color = ReeloMuted, fontSize = 13.sp) }
-                        }
-                    }
+                    else Text("Pronto a reproduzir.", color = ReeloMuted, fontSize = 17.sp)
                     Spacer(Modifier.height(18.dp))
                 }
             }

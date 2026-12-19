@@ -125,7 +125,9 @@ fun ProfilesScreen(profiles: List<Profile>, activeId: String, onSelect: (Profile
 }
 
 @Composable
-fun BrowsePage(heading: String, hero: Title, rails: List<Pair<String, List<Title>>>, onDetail: (Title) -> Unit, onPlay: (Title) -> Unit, onSave: (Title) -> Unit, saved: Set<String>, progress: (Title) -> Long) {
+fun BrowsePage(heading: String, hero: Title, rails: List<Pair<String, List<Title>>>, onDetail: (Title) -> Unit, onPlay: (Title) -> Unit, onSave: (Title) -> Unit, saved: Set<String>, progress: (Title) -> Long, onResume: (Title) -> Unit = onDetail) {
+    val heroFocus = remember(heading) { FocusRequester() }
+    LaunchedEffect(heading) { heroFocus.requestFocus() }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 48.dp)) {
         item {
             Box(Modifier.fillMaxWidth().padding(horizontal = 48.dp, vertical = 10.dp).height(284.dp).clip(RoundedCornerShape(12.dp))) {
@@ -138,7 +140,7 @@ fun BrowsePage(heading: String, hero: Title, rails: List<Pair<String, List<Title
                     Text(hero.description, color = Color.White.copy(alpha = .9f), fontSize = 15.sp, lineHeight = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.height(18.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                        TvAction(if (progress(hero) > 0) "Continuar" else "Reproduzir", onClick = { onPlay(hero) }, primary = true, icon = { Icon(Icons.Default.PlayArrow, null, tint = Color.Black, modifier = Modifier.size(21.dp)) })
+                        TvAction(if (progress(hero) > 0) "Continuar" else "Reproduzir", onClick = { onPlay(hero) }, primary = true, icon = { Icon(Icons.Default.PlayArrow, null, tint = Color.Black, modifier = Modifier.size(21.dp)) }, focusRequester = heroFocus)
                         TvAction("Informações", onClick = { onDetail(hero) })
                         ListIconButton(saved.contains(hero.id), onClick = { onSave(hero) })
                     }
@@ -151,7 +153,7 @@ fun BrowsePage(heading: String, hero: Title, rails: List<Pair<String, List<Title
                     Box(Modifier.padding(horizontal = 48.dp)) { SectionTitle(label) }
                     Spacer(Modifier.height(12.dp))
                     LazyRow(contentPadding = PaddingValues(horizontal = 48.dp, vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        items(titles, key = { it.id }) { item -> PosterCard(item, onClick = { onDetail(item) }, wide = label == "Continuar a ver") }
+                        items(titles, key = { it.id }) { item -> PosterCard(item, onClick = { if (label == "Continuar a ver") onResume(item) else onDetail(item) }, wide = label == "Continuar a ver") }
                     }
                 }
             }
