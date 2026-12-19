@@ -131,7 +131,7 @@ fun BrowsePage(heading: String, hero: Title, rails: List<Pair<String, List<Title
             Box(Modifier.fillMaxWidth().padding(horizontal = 48.dp, vertical = 10.dp).height(284.dp).clip(RoundedCornerShape(12.dp))) {
                 Backdrop(hero.backdrop, Modifier.fillMaxSize())
                 Column(Modifier.fillMaxHeight().width(445.dp).padding(start = 30.dp, top = 36.dp, bottom = 26.dp), verticalArrangement = Arrangement.Bottom) {
-                    Text(hero.name, color = Color.White, fontSize = 39.sp, lineHeight = 42.sp, fontWeight = FontWeight.Black, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    TitleLogo(hero)
                     Spacer(Modifier.height(9.dp))
                     Text(hero.metaLine, color = Color.White, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.height(9.dp))
@@ -140,7 +140,7 @@ fun BrowsePage(heading: String, hero: Title, rails: List<Pair<String, List<Title
                     Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                         TvAction(if (progress(hero) > 0) "Continuar" else "Reproduzir", onClick = { onPlay(hero) }, primary = true, icon = { Icon(Icons.Default.PlayArrow, null, tint = Color.Black, modifier = Modifier.size(21.dp)) })
                         TvAction("Informações", onClick = { onDetail(hero) })
-                        TvAction(if (saved.contains(hero.id)) "✓" else "+", onClick = { onSave(hero) })
+                        ListIconButton(saved.contains(hero.id), onClick = { onSave(hero) })
                     }
                 }
             }

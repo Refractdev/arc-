@@ -23,6 +23,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -30,6 +32,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.compose.SubcomposeAsyncImage
+import coil.compose.SubcomposeAsyncImageContent
+import coil.compose.AsyncImagePainter
 
 val ReeloRed = Color(0xFFE50914)
 val ReeloWhite = Color.White
@@ -96,6 +101,27 @@ fun MediaArtwork(url: String, modifier: Modifier = Modifier) {
 @Composable
 fun ReeloMark(size: Dp = 36.dp) {
     Image(painterResource(R.drawable.reelo_icon), contentDescription = "Reelo", modifier = Modifier.size(size).clip(RoundedCornerShape(6.dp)))
+}
+
+@Composable
+fun ListIconButton(saved: Boolean, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    Box(Modifier.size(48.dp).clip(RoundedCornerShape(50)).background(if (focused) Color.White else Color(0xFF303033))
+        .semantics { contentDescription = if (saved) "Remover da minha lista" else "Adicionar à minha lista" }
+        .onFocusChanged { focused = it.isFocused }.clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Text(if (saved) "✓" else "+", color = if (focused) Color.Black else Color.White, fontSize = 26.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
+fun TitleLogo(title: Title, modifier: Modifier = Modifier) {
+    val fallback: @Composable () -> Unit = { Text(title.name, color = Color.White, fontSize = 42.sp, fontWeight = FontWeight.Black, lineHeight = 45.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+    if (title.logo.isBlank()) fallback() else SubcomposeAsyncImage(model = title.logo, contentDescription = title.name, modifier = modifier.widthIn(max = 340.dp).heightIn(max = 90.dp), contentScale = ContentScale.Fit, alignment = Alignment.CenterStart) {
+        when (painter.state) {
+            is AsyncImagePainter.State.Success -> SubcomposeAsyncImageContent()
+            else -> fallback()
+        }
+    }
 }
 
 @Composable

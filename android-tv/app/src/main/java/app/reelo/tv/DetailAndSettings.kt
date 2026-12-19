@@ -23,7 +23,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 
@@ -41,7 +40,6 @@ fun DetailPage(
     related: List<Title>,
     listState: LazyListState = rememberLazyListState(),
 ) {
-    val context = LocalContext.current
     var showSources by remember(title.id) { mutableStateOf(false) }
     var expanded by remember(title.id) { mutableStateOf(false) }
     var season by remember(title.id) { mutableIntStateOf(1) }
@@ -54,7 +52,7 @@ fun DetailPage(
                     TvAction("Voltar", onClick = onBack)
                 }
                 Column(Modifier.align(Alignment.BottomStart).width(575.dp).padding(start = 48.dp, bottom = 17.dp)) {
-                    Text(title.name, color = Color.White, fontSize = 42.sp, fontWeight = FontWeight.Black, lineHeight = 45.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    TitleLogo(title)
                     Spacer(Modifier.height(8.dp))
                     Text(title.metaLine, color = ReeloMuted, fontSize = 17.sp, maxLines = 2)
                 }
@@ -70,22 +68,17 @@ fun DetailPage(
                     Spacer(Modifier.height(10.dp))
                     Text("Com ${title.cast.take(3).joinToString()}", color = ReeloMuted, fontSize = 16.sp, maxLines = 2)
                 }
+                if (title.directors.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text("Realização: ${title.directors.joinToString()}", color = ReeloMuted, fontSize = 16.sp, maxLines = 2)
+                }
                 Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     TvAction("Reproduzir", onClick = { sources.firstOrNull()?.let(onPlay) ?: run { showSources = true } }, primary = true, icon = { Icon(Icons.Default.PlayArrow, null, tint = Color.Black, modifier = Modifier.size(21.dp)) })
-                    TvAction(if (saved) "Na minha lista ✓" else "A minha lista +", onClick = onSave)
+                    ListIconButton(saved, onSave)
                     TvAction("Fontes ${if (sources.isNotEmpty()) "(${sources.size})" else ""}", onClick = { showSources = !showSources })
                 }
                 Spacer(Modifier.height(24.dp))
-                if (title.trailerId.matches(Regex("[A-Za-z0-9_-]{11}"))) {
-                    TvAction("Ver trailer · YouTube", onClick = {
-                        val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://www.youtube.com/watch?v=${title.trailerId}"))
-                        try { context.startActivity(intent) } catch (_: android.content.ActivityNotFoundException) {
-                            android.widget.Toast.makeText(context, "Instala uma aplicação que permita abrir o YouTube.", android.widget.Toast.LENGTH_LONG).show()
-                        }
-                    })
-                    Spacer(Modifier.height(20.dp))
-                }
                 if (showSources) {
                     SectionTitle("Fontes de reprodução")
                     Spacer(Modifier.height(9.dp))
@@ -105,19 +98,7 @@ fun DetailPage(
         }
         item {
             Column(Modifier.padding(horizontal = 48.dp, vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                if (title.cast.isNotEmpty()) {
-                    SectionTitle("Elenco principal")
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(title.cast.take(12)) { person ->
-                            Column(Modifier.width(150.dp).height(112.dp).clip(RoundedCornerShape(10.dp)).background(ReeloSurface).padding(16.dp)) {
-                                Icon(Icons.Default.Person, null, tint = ReeloMuted, modifier = Modifier.size(28.dp))
-                                Spacer(Modifier.height(10.dp))
-                                Text(person, color = Color.White, fontSize = 16.sp, maxLines = 2)
-                            }
-                        }
-                    }
-                }
-                if (title.directors.isNotEmpty()) Text("Realização · ${title.directors.joinToString()}", color = Color.White, fontSize = 18.sp)
+                if (title.cast.size > 3) Text("Elenco · ${title.cast.joinToString()}", color = ReeloMuted, fontSize = 16.sp)
                 if (title.country.isNotBlank()) Text("Produção · ${localizedCountries(title.country)}", color = ReeloMuted, fontSize = 16.sp)
                 if (title.awards.isNotBlank()) Text("Prémios · ${localizedAwards(title.awards)}", color = ReeloMuted, fontSize = 16.sp)
             }
