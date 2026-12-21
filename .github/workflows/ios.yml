@@ -114,16 +114,26 @@ jobs:
           if-no-files-found: ignore
 
       - name: Export layout screenshots
-        if: always() && github.ref_name != 'reelo-ios'
+        if: always()
         run: |
           if test -d ios/TestResults.xcresult; then
             xcrun xcresulttool export attachments --path ios/TestResults.xcresult --output-path ios/TestScreenshots
           fi
 
       - name: Upload screenshots
-        if: always()
+        if: always() && github.ref_name != 'reelo-ios'
         uses: actions/upload-artifact@v4
         with:
           name: arc-screenshots
           path: ios/TestScreenshots
           if-no-files-found: ignore
+
+      - name: Attach Reelo screenshots to temporary release
+        if: always() && github.ref_name == 'reelo-ios'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if test -d ios/TestScreenshots; then
+            zip -qry reelo-screenshots.zip ios/TestScreenshots
+            gh release upload "reelo-test-${GITHUB_RUN_ID}" reelo-screenshots.zip --clobber || true
+          fi
