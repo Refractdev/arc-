@@ -126,7 +126,7 @@ enum TMDBMetadata {
 
     static func fetch(token: String, query: String? = nil) async -> [MetaPreview] {
         guard !token.isEmpty else { return [] }
-        async let portuguese = request(token: token, query: query, language: "pt-BR")
+        async let portuguese = request(token: token, query: query, language: "pt-PT")
         async let english = request(token: token, query: query, language: "en-US")
         let localized = await portuguese
         let original = await english

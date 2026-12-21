@@ -201,7 +201,7 @@ struct PlayerScreen: View {
                 .labelStyle(.iconOnly)
                 .buttonStyle(.glass)
                 .buttonBorderShape(.circle)
-                .accessibilityLabel(engine.fill ? "Preencher o ecrã" : "Ajustar ao ecrã")
+            .accessibilityLabel(engine.fill ? "Ajustar ao ecrã" : "Preencher o ecrã")
         }
     }
 
@@ -345,28 +345,32 @@ struct PlayerScreen: View {
     }
 
     private var subtitleSection: some View {
-        let codes = Set(engine.externalSubtitles.map { $0.lang.subtitleLanguageCode })
-            .union(engine.subtitleOptions.compactMap { $0.language?.subtitleLanguageCode })
-        let languages = codes.sorted { $0.subtitleLanguageName.localizedStandardCompare($1.subtitleLanguageName) == .orderedAscending }
         return Section("Legendas") {
-            if languages.isEmpty { Text("Sem idiomas disponíveis").foregroundStyle(.secondary) }
-            ForEach(languages, id: \.self) { code in
-                let embedded = engine.subtitleOptions.first { $0.language?.subtitleLanguageCode == code }
-                let external = engine.externalSubtitles.first { $0.lang.subtitleLanguageCode == code }
-                let selected = engine.subtitleOptions.contains {
-                    $0.language?.subtitleLanguageCode == code && $0.name == engine.selectedSubtitle
-                } || engine.externalSubtitles.contains {
-                    $0.lang.subtitleLanguageCode == code && $0.url == engine.selectedSubtitle
+            Button { engine.selectEmbedded(nil) } label: {
+                HStack {
+                    Text("Desativadas")
+                    Spacer()
+                    if engine.selectedSubtitle == "off" { Image(systemName: "checkmark") }
                 }
-                Button {
-                    if selected { engine.selectEmbedded(nil) }
-                    else if let embedded { engine.selectEmbedded(embedded) }
-                    else if let external { engine.selectExternal(external) }
-                } label: {
+            }
+            if engine.subtitleOptions.isEmpty && engine.externalSubtitles.isEmpty {
+                Text("Sem idiomas disponíveis").foregroundStyle(.secondary)
+            }
+            ForEach(engine.subtitleOptions) { option in
+                Button { engine.selectEmbedded(option) } label: {
                     HStack {
-                        Text(code.subtitleLanguageName)
+                        Text(option.name)
                         Spacer()
-                        if selected { Image(systemName: "checkmark") }
+                        if engine.selectedSubtitle == option.name { Image(systemName: "checkmark") }
+                    }
+                }
+            }
+            ForEach(Array(engine.externalSubtitles.enumerated()), id: \.offset) { index, source in
+                Button { engine.selectExternal(source) } label: {
+                    HStack {
+                        Text("\(source.lang.subtitleLanguageName) · Externa \(index + 1)")
+                        Spacer()
+                        if engine.selectedSubtitle == source.url { Image(systemName: "checkmark") }
                     }
                 }
             }

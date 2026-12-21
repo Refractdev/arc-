@@ -126,6 +126,8 @@ private struct HeroPage: View {
                 startPoint: .top,
                 endPoint: .bottom
             )
+            .contentShape(Rectangle())
+            .onTapGesture { app.selectedTitle = item }
 
             VStack(alignment: .leading, spacing: 12) {
                 Spacer(minLength: 0)

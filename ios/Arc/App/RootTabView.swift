@@ -23,8 +23,31 @@ struct RootTabView: View {
         .environment(\.mediaNamespace, mediaNamespace)
         .environment(\.locale, Locale(identifier: app.preferences.interfaceLanguage))
         .tint(Theme.accent)
-        .toolbarBackground(Color.black, for: .tabBar)
-        .toolbarBackground(.visible, for: .tabBar)
+        .toolbar(.hidden, for: .tabBar)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            HStack(spacing: 0) {
+                ForEach(AppTab.allCases, id: \.self) { tab in
+                    Button { app.selection = tab } label: {
+                        VStack(spacing: 4) {
+                            Image(systemName: tab.symbol).font(.system(size: 19, weight: .semibold))
+                            Text(tab.title).font(.system(size: 10, weight: .semibold)).lineLimit(1)
+                        }
+                        .foregroundStyle(app.selection == tab ? Theme.accent : Color.white.opacity(0.74))
+                        .frame(maxWidth: .infinity, minHeight: 52)
+                        .background(app.selection == tab ? Color.white.opacity(0.08) : .clear, in: Capsule())
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(tab.title)
+                    .accessibilityAddTraits(app.selection == tab ? .isSelected : [])
+                }
+            }
+            .padding(5)
+            .background(.ultraThinMaterial, in: Capsule())
+            .overlay(Capsule().stroke(.white.opacity(0.12), lineWidth: 1))
+            .padding(.horizontal, 20)
+            .padding(.bottom, 4)
+        }
         .sensoryFeedback(.selection, trigger: app.selection)
         .fullScreenCover(item: $app.selectedTitle, onDismiss: app.titleDismissed) { media in
             NavigationStack { TitleScreen(media: media) }

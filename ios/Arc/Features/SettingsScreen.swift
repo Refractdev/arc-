@@ -103,7 +103,7 @@ struct SettingsScreen: View {
                 Button("Importar dados do PWA", systemImage: "square.and.arrow.down") { importing = true }
                 Button("Limpar cache de imagens e catálogos", role: .destructive) { clearCache = true }
             }
-            Section("arc") {
+            Section("Reelo") {
                 LabeledContent("Versão", value: "1.0.0")
                 NavigationLink("Catálogo de componentes") { KitCatalogScreen() }
             }

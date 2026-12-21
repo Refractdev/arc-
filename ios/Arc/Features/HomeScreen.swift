@@ -73,6 +73,18 @@ struct HomeScreen: View {
         .background(Theme.background)
         .safeAreaPadding(.bottom, 78)
         .toolbar(.hidden, for: .navigationBar)
+        .overlay(alignment: .topTrailing) {
+            NavigationLink { SettingsScreen() } label: {
+                Image(systemName: "gearshape.fill")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 44, height: 44)
+                    .background(.black.opacity(0.48), in: Circle())
+            }
+            .accessibilityLabel("Definições")
+            .padding(.trailing, 20)
+            .padding(.top, 8)
+        }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: feed.hero.map(\.key), initial: true) {
@@ -117,13 +129,8 @@ struct HomeFeed {
             guard let year = Int(CatalogRanking.date(item).prefix(4)) else { return false }
             return (currentYear - 2...currentYear).contains(year)
         }
-        func languagePriority(_ item: MetaPreview) -> Int {
-            guard let code = item.originalLanguage?.subtitleLanguageCode else { return 1 }
-            return ["en", "pt"].contains(code) ? 2 : 0
-        }
         let ranked = all.sorted { lhs, rhs in
             if current(lhs) != current(rhs) { return current(lhs) }
-            if languagePriority(lhs) != languagePriority(rhs) { return languagePriority(lhs) > languagePriority(rhs) }
             if popular.contains(lhs.key) != popular.contains(rhs.key) { return popular.contains(lhs.key) }
             return CatalogRanking.earlier(lhs, rhs)
         }
@@ -170,7 +177,7 @@ struct HomeFeed {
         }.first
         if let last {
             let genres = Set(app.progress.first(where: { $0.key == last.key })?.genres ?? [])
-            let pool = genres.isEmpty ? all : all.filter { !Set($0.genres ?? []).isDisjoint(with: genres) }
+            let pool = genres.isEmpty ? [] : all.filter { !Set($0.genres ?? []).isDisjoint(with: genres) }
             var keys = Set<String>()
             because = pool.filter { $0.id != last.mediaId && keys.insert($0.key).inserted && !used.contains($0.key) }.prefix(12).map { $0 }
             becauseTitle = because.isEmpty ? nil : last.name

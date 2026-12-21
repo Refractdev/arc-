@@ -12,6 +12,7 @@ struct TitleScreen: View {
     @State private var selectedTrailer: String?
     @State private var trailerUnavailable = false
     @State private var castCredits: [SeriesCredits.Credit] = []
+    @State private var tmdbCredits: [TMDBCredits.Credit] = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var item: MetaPreview { detail ?? media }
@@ -49,13 +50,19 @@ struct TitleScreen: View {
                         }
                     }
                 }
-                if !castCredits.isEmpty || !(item.cast ?? []).isEmpty || !(item.director ?? []).isEmpty {
+                if !tmdbCredits.isEmpty || !castCredits.isEmpty || !(item.cast ?? []).isEmpty || !(item.director ?? []).isEmpty {
                     Rail(title: "Elenco e equipa") {
-                        ForEach(castCredits) { credit in
+                        ForEach(Array(tmdbCredits.enumerated()), id: \.offset) { _, credit in
+                            CastCircle(name: credit.name, role: credit.character, imageURL: credit.imageURL)
+                        }
+                        ForEach(castCredits.filter { credit in
+                            !tmdbCredits.contains { $0.name.localizedCaseInsensitiveCompare(credit.person.name) == .orderedSame }
+                        }) { credit in
                             CastCircle(name: credit.person.name, role: credit.character.name, imageURL: credit.person.image?.medium)
                         }
                         ForEach((item.cast ?? []).filter { name in
                             !castCredits.contains { $0.person.name.localizedCaseInsensitiveCompare(name) == .orderedSame }
+                                && !tmdbCredits.contains { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }
                         }, id: \.self) { name in
                             CastCircle(name: name)
                         }
@@ -109,9 +116,14 @@ struct TitleScreen: View {
             if first?.id != previewEpisode?.id { addons.prewarm(self.item, videoID: first?.id ?? self.item.id) }
         }
         .task(id: media.key) {
-            guard media.isSeries else { return }
-            let credits = await SeriesCredits.fetch(imdbID: media.id)
-            if !Task.isCancelled { castCredits = credits }
+            let token = SecureStore.read(TMDBMetadata.credential)
+            let credits = await TMDBCredits.fetch(for: media, token: token)
+            guard !Task.isCancelled else { return }
+            tmdbCredits = credits
+            if credits.isEmpty && media.isSeries {
+                let fallback = await SeriesCredits.fetch(imdbID: media.imdbID ?? media.id)
+                if !Task.isCancelled { castCredits = fallback }
+            }
         }
     }
 
