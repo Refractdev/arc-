@@ -225,7 +225,10 @@ struct ContinueRail: View {
     var body: some View {
         let entries = app.progress.filter { $0.fraction < 0.95 && $0.position > 0 }
         if !entries.isEmpty {
-            Rail(title: "Continuar a ver", actionTitle: "Ver tudo", action: { app.selection = .library }) {
+            Rail(title: "Continuar a ver", actionTitle: "Ver tudo", action: {
+                app.librarySection = "progress"
+                app.selection = .library
+            }) {
                 ForEach(entries.prefix(12)) { entry in
                     Button {
                         if let request = entry.playbackRequest { app.startPlayback(request) }

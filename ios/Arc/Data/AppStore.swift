@@ -26,6 +26,7 @@ struct Preferences: Codable, Equatable {
 @MainActor
 final class AppStore: ObservableObject {
     @Published var selection: AppTab = .home
+    @Published var librarySection = "saved"
     @Published var selectedTitle: MetaPreview?
     var titleSource: UUID?
     @Published var playback: PlaybackRequest?

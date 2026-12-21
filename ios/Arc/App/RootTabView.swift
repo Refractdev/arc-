@@ -14,16 +14,15 @@ struct RootTabView: View {
     @Namespace private var mediaNamespace
     @EnvironmentObject private var room: CinemaSession
     var body: some View {
-        TabView(selection: $app.selection) {
-            Tab("Início", systemImage: "house.fill", value: AppTab.home) { NavigationStack { HomeScreen() } }
-            Tab("Sala", systemImage: "film.fill", value: AppTab.cinema) { NavigationStack { CinemaScreen() } }
-            Tab("Pesquisar", systemImage: "magnifyingglass", value: AppTab.search) { NavigationStack { SearchScreen() } }
-            Tab("Lista", systemImage: "bookmark.fill", value: AppTab.library) { NavigationStack { LibraryScreen() } }
+        ZStack {
+            tabContent(.home) { NavigationStack { HomeScreen() } }
+            tabContent(.cinema) { NavigationStack { CinemaScreen() } }
+            tabContent(.search) { NavigationStack { SearchScreen() } }
+            tabContent(.library) { NavigationStack { LibraryScreen() } }
         }
         .environment(\.mediaNamespace, mediaNamespace)
         .environment(\.locale, Locale(identifier: app.preferences.interfaceLanguage))
         .tint(Theme.accent)
-        .toolbar(.hidden, for: .tabBar)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             HStack(spacing: 0) {
                 ForEach(AppTab.allCases, id: \.self) { tab in
@@ -80,5 +79,12 @@ struct RootTabView: View {
                 if !id.isEmpty { app.selectedTitle = MetaPreview(id: id, type: type, name: "Título") }
             }
         }
+    }
+
+    private func tabContent<Content: View>(_ tab: AppTab, @ViewBuilder content: () -> Content) -> some View {
+        content()
+            .opacity(app.selection == tab ? 1 : 0)
+            .allowsHitTesting(app.selection == tab)
+            .accessibilityHidden(app.selection != tab)
     }
 }

@@ -4,8 +4,11 @@ final class ArcUITests: XCTestCase {
     @MainActor func testNavigationAndSettings() throws {
         let app = XCUIApplication(); app.launchArguments = ["--ui-testing"]; app.launch()
         XCTAssertTrue(app.buttons["tab-home"].waitForExistence(timeout: 15))
+        XCTAssertEqual(app.tabBars.count, 0, "Não deve existir uma barra nativa por baixo da barra Reelo")
         snapshot("01-home", app)
         app.buttons["tab-library"].tap()
+        XCTAssertTrue(app.staticTexts["A tua lista começa aqui"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.tabBars.count, 0, "A Lista não deve mostrar uma segunda barra")
         app.buttons["Definições"].firstMatch.tap()
         XCTAssertTrue(app.navigationBars["Definições"].waitForExistence(timeout: 5))
         snapshot("02-settings", app)
