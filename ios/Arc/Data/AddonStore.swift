@@ -352,8 +352,8 @@ final class AddonStore: ObservableObject {
             return id
         }
         if let pending = imdbTasks[item.key] { return await pending.value }
-        let task = Task {
-            await withTaskGroup(of: String?.self) { group in
+        let task = Task<String?, Never> {
+            await withTaskGroup(of: String?.self, returning: String?.self) { group in
                 group.addTask { await TMDBMetadata.externalIMDb(item) }
                 group.addTask { [weak self] in
                     guard let self else { return nil }
