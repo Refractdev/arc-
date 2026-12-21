@@ -14,7 +14,7 @@ enum TMDBMetadata {
         guard !token.isEmpty else { return nil }
         var parts = URLComponents()
         parts.scheme = "https"; parts.host = "api.themoviedb.org"; parts.path = "/3/" + path
-        parts.queryItems = [URLQueryItem(name: "language", value: "pt-BR")] + query
+        parts.queryItems = [URLQueryItem(name: "language", value: "pt-PT")] + query
         if !token.contains(".") { parts.queryItems?.append(URLQueryItem(name: "api_key", value: token)) }
         guard let url = parts.url else { return nil }
         var request = URLRequest(url: url); request.timeoutInterval = 7

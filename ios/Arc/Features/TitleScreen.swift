@@ -116,7 +116,7 @@ struct TitleScreen: View {
             if first?.id != previewEpisode?.id { addons.prewarm(self.item, videoID: first?.id ?? self.item.id) }
         }
         .task(id: media.key) {
-            let token = SecureStore.read(TMDBMetadata.credential)
+            let token = TMDBMetadata.token
             let credits = await TMDBCredits.fetch(for: media, token: token)
             guard !Task.isCancelled else { return }
             tmdbCredits = credits
