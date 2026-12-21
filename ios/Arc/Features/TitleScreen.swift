@@ -13,6 +13,7 @@ struct TitleScreen: View {
     @State private var trailerUnavailable = false
     @State private var castCredits: [SeriesCredits.Credit] = []
     @State private var tmdbCredits: [TMDBCredits.Credit] = []
+    @State private var tmdbRelated: [MetaPreview] = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var item: MetaPreview { detail ?? media }
@@ -21,6 +22,7 @@ struct TitleScreen: View {
         (item.videos ?? []).filter { $0.season == season }.sorted { ($0.episode ?? 0) < ($1.episode ?? 0) }
     }
     private var related: [MetaPreview] {
+        if !tmdbRelated.isEmpty { return Array(tmdbRelated.prefix(12)) }
         var seen = Set<String>()
         return Array(addons.rails.flatMap(\.items).filter { other in
             other.key != item.key && other.type == item.type
@@ -117,9 +119,12 @@ struct TitleScreen: View {
         }
         .task(id: media.key) {
             let token = TMDBMetadata.token
-            let credits = await TMDBCredits.fetch(for: media, token: token)
+            async let creditsResult = TMDBCredits.fetch(for: media, token: token)
+            async let relatedResult = TMDBCredits.recommendations(for: media, token: token)
+            let (credits, suggestions) = await (creditsResult, relatedResult)
             guard !Task.isCancelled else { return }
             tmdbCredits = credits
+            tmdbRelated = suggestions
             if credits.isEmpty && media.isSeries {
                 let fallback = await SeriesCredits.fetch(imdbID: media.imdbID ?? media.id)
                 if !Task.isCancelled { castCredits = fallback }

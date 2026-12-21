@@ -105,8 +105,10 @@ enum TMDBMetadata {
         let genre_ids: [Int]?
         let vote_average: Double?
 
-        var media: MetaPreview? {
-            guard let title = title ?? name, let kind = media_type, ["movie", "tv"].contains(kind) else { return nil }
+        var media: MetaPreview? { media(fallbackKind: nil) }
+
+        func media(fallbackKind: String?) -> MetaPreview? {
+            guard let title = title ?? name, let kind = media_type ?? fallbackKind, ["movie", "tv"].contains(kind) else { return nil }
             var item = MetaPreview(id: "tmdb:\(kind == "tv" ? "series" : "movie"):\(id)", type: kind == "tv" ? "series" : "movie", name: title)
             item.originalTitle = original_title ?? original_name
             item.originalLanguage = original_language
