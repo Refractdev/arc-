@@ -103,7 +103,7 @@ struct PlayerScreen: View {
                                         .foregroundStyle(.white.opacity(0.7))
                                 }
                                 Spacer()
-                                Text(time(engine.duration))
+                                Text(engine.duration > 0 ? "−" + time(max(0, engine.duration - (scrubbing ? scrub : engine.position))) : "--:--")
                             }
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.white.opacity(0.9))
@@ -229,7 +229,7 @@ struct PlayerScreen: View {
                 .font(.caption.weight(.medium))
                 .lineLimit(1)
             .foregroundStyle(.white)
-            .frame(minHeight: 40)
+            .frame(minHeight: 44)
             .padding(.horizontal, 6)
         }
         .buttonStyle(.plain)
@@ -273,10 +273,11 @@ struct PlayerScreen: View {
             Image(systemName: icon)
                 .font(.system(size: emphasized ? 25 : 20, weight: .semibold))
                 .frame(width: emphasized ? 60 : 48, height: emphasized ? 60 : 48)
-                .background(emphasized ? Theme.accent.opacity(0.9) : .white.opacity(0.14), in: Circle())
+                .foregroundStyle(emphasized ? Color.black : Color.white)
+                .background(emphasized ? Color.white : Color.black.opacity(0.35), in: Circle())
+                .overlay(Circle().stroke(.white.opacity(emphasized ? 0 : 0.18), lineWidth: 1))
         }
         .buttonStyle(.plain)
-        .foregroundStyle(.white)
         .accessibilityLabel(label)
     }
 
