@@ -87,6 +87,11 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     private var fallbackTaskID = UUID()
     private var fallbackPending = false
     private var playbackStarted = false
+    private let sourceMemory = SourceMemory()
+    private var sourceMemoryKey = ""
+    private var rememberedSource: RememberedSource?
+    private var memoryPreviousPosition: Double?
+    private var sourceRemembered = false
     private var preferences: Preferences?
     private var startedAt = Date()
     private let playbackLog = Logger(subsystem: "dev.refract.arc", category: "Playback")
@@ -117,9 +122,10 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
                 guard let self, self.backend == .native, player.currentItem != nil else { return }
                 switch player.timeControlStatus {
                 case .playing:
+                    guard self.wantsPlayback else { player.pause(); self.playing = false; self.loading = false; return }
                     self.showPlayingVideo()
                 case .waitingToPlayAtSpecifiedRate:
-                    self.loading = true
+                    self.loading = self.wantsPlayback
                 case .paused:
                     if self.playbackStarted { self.playing = false; self.loading = false }
                 @unknown default: break
@@ -304,6 +310,8 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
 
     func prepare(request: PlaybackRequest, addons: AddonStore, preferences: Preferences, resume: Double, reloadSources: Bool = false) async {
         wantsPlayback = true
+        sourceMemoryKey = request.media.key
+        rememberedSource = sourceMemory.preference(for: sourceMemoryKey)
         notice = nil
         let generation = UUID()
         requestGeneration = generation
@@ -350,11 +358,12 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         }
         let found = await addons.streams(request.media, videoID: request.videoID, reload: reloadSources) { [weak self] partial in
             guard let self, self.requestGeneration == generation, !Task.isCancelled else { return }
-            self.sources = StreamResolver.rank(partial, preferences: preferences)
+            self.sources = StreamResolver.rank(partial, preferences: preferences, remembered: self.rememberedSource)
             if self.attempts == 0, self.selectTask == nil,
                self.sources.contains(where: self.canPlay) {
                 self.selectTask = Task { [weak self] in
-                    try? await Task.sleep(for: .milliseconds(180))
+                    let wait = self?.rememberedSource == nil ? 180 : 900
+                    try? await Task.sleep(for: .milliseconds(wait))
                     guard let self, self.requestGeneration == generation, !Task.isCancelled, self.attempts == 0 else { return }
                     await self.playNext()
                 }
@@ -363,7 +372,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
             }
         }
         guard !Task.isCancelled, requestGeneration == generation else { return }
-        sources = StreamResolver.rank(found, preferences: preferences)
+        sources = StreamResolver.rank(found, preferences: preferences, remembered: rememberedSource)
         resolvingSources = false
         if attempts == 0 { await playNext() }
         else if selectedSource.map(failed.contains) == true { attemptFallback() }
@@ -374,6 +383,8 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         guard source.directURL != nil else { return true }
         return source.playbackURL(streamingServer: preferences?.streamingServerUrl ?? "") != nil
     }
+
+    func hasFailed(_ source: StreamSource) -> Bool { failed.contains(source.id) }
 
     private func playNext() async {
         guard attempts < max(3, sources.count) else {
@@ -499,7 +510,9 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         attemptGeneration = attempt
         startedAt = Date()
         selectedSource = source.id
-        loading = true
+        memoryPreviousPosition = nil
+        sourceRemembered = false
+        loading = wantsPlayback
         playing = false
         receivedPlaybackTime = false
         playbackStarted = false
@@ -787,11 +800,12 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     func toggle() {
         let shouldPlay = !wantsPlayback
         wantsPlayback = shouldPlay
-        if shouldPlay && !receivedPlaybackTime { armStartupWatchdog(generation: requestGeneration) }
+        if shouldPlay && !receivedPlaybackTime { loading = true; armStartupWatchdog(generation: requestGeneration) }
         if !shouldPlay { startupWatchdogTask?.cancel(); startupStalled = false }
-        if !shouldPlay { loading = false }
+        if !shouldPlay { loading = false; playing = false }
         if backend == .vlc {
-            if shouldPlay { vlc.play() } else { vlc.pause() }
+            if shouldPlay { if !vlc.isPlaying { vlc.play() } }
+            else if vlc.isPlaying { vlc.pause() }
         } else {
             if shouldPlay { player.playImmediately(atRate: speed) } else { player.pause() }
         }
@@ -863,7 +877,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         speed = rate
         if backend == .vlc {
             vlc.rate = rate
-            if playing { if !vlc.isPlaying { vlc.play() } } else { vlc.pause() }
+            if playing { if !vlc.isPlaying { vlc.play() } } else if vlc.isPlaying { vlc.pause() }
         } else {
             if playing { player.playImmediately(atRate: rate) } else { player.pause() }
         }
@@ -874,6 +888,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         guard player.currentItem != nil, pendingNativeSeek == nil, current.isFinite else { return }
         if initialOffset > 0, current + 1 < initialOffset { return }
         markPlaybackProgress(at: current)
+        rememberSourceAfterProgress(current)
         position = current
         if let value = player.currentItem?.duration.seconds, value.isFinite { duration = max(0, value) }
         subtitleText = cues.last { $0.start <= current && $0.end >= current }?.text ?? ""
@@ -902,6 +917,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
             }
         }
         markPlaybackProgress(at: current)
+        rememberSourceAfterProgress(current)
         position = current
         subtitleText = cues.last { $0.start <= current && $0.end >= current }?.text ?? ""
         if known.isFinite, known > 0 { duration = known }
@@ -917,6 +933,16 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         startupStalled = false
         playbackLog.info("Playback clock advanced after \(Date().timeIntervalSince(self.startedAt), privacy: .public)s")
         loading = false
+    }
+
+    private func rememberSourceAfterProgress(_ time: Double) {
+        guard playing, !sourceRemembered, !sourceMemoryKey.isEmpty else { return }
+        defer { memoryPreviousPosition = time }
+        guard let previous = memoryPreviousPosition, time > previous + 0.2,
+              let selectedSource, let source = sources.first(where: { $0.id == selectedSource }) else { return }
+        sourceMemory.remember(source, for: sourceMemoryKey)
+        rememberedSource = sourceMemory.preference(for: sourceMemoryKey)
+        sourceRemembered = true
     }
 
     private func showPlayingVideo() {
@@ -995,8 +1021,13 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
             let state = vlc.state
             switch state {
             case .buffering:
-                loading = true
+                loading = wantsPlayback
             case .playing:
+                guard wantsPlayback else {
+                    if vlc.isPlaying { vlc.pause() }
+                    playing = false; loading = false
+                    return
+                }
                 if !playbackStarted {
                     resumeVLCIfSeekable()
                     if audioOptions.isEmpty, let preferences {

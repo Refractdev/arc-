@@ -5,6 +5,24 @@ import Combine
 @testable import Arc
 
 final class ArcTests: XCTestCase {
+    func testRememberedSourcePrioritisesExactMatchWithoutSavingURL() throws {
+        let data = Data(#"[{"url":"https://video.example/stream.mp4?token=secret-value","addonName":"Fenix","title":"1080p"},{"url":"https://video.example/other.mp4","addonName":"Fenix","title":"1080p"},{"url":"https://other.example/video.mp4","addonName":"Outro","title":"1080p"}]"#.utf8)
+        let sources = try JSONDecoder().decode([StreamSource].self, from: data)
+        let suite = "reelo.test.sources.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let memory = SourceMemory(defaults: defaults)
+        let now = Date()
+        memory.remember(sources[0], for: "movie:tt123", now: now)
+        let remembered = try XCTUnwrap(memory.preference(for: "movie:tt123", now: now))
+        XCTAssertEqual(remembered.score(sources[0]), 2)
+        XCTAssertEqual(remembered.score(sources[1]), 1)
+        XCTAssertEqual(remembered.score(sources[2]), 0)
+        XCTAssertEqual(StreamResolver.rank(sources.reversed().map { $0 }, preferences: Preferences(), remembered: remembered).first?.url, sources[0].url)
+        let stored = try XCTUnwrap(defaults.data(forKey: "reelo.playback.sources.v1"))
+        XCTAssertFalse(String(decoding: stored, as: UTF8.self).contains("secret-value"))
+        XCTAssertNil(memory.preference(for: "movie:tt123", now: now.addingTimeInterval(31 * 24 * 60 * 60)))
+    }
     func testSeriesSourceIDKeepsSeasonAndEpisodeAcrossMetadataProviders() {
         XCTAssertEqual(AddonStore.canonicalVideoID("tmdb:series:1396:2:3", imdb: "tt0903747", isSeries: true), "tt0903747:2:3")
         XCTAssertEqual(AddonStore.canonicalVideoID("tt0903747:2:3", imdb: "tt0903747", isSeries: true), "tt0903747:2:3")

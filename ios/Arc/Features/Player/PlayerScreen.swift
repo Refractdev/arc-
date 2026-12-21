@@ -318,7 +318,7 @@ struct PlayerScreen: View {
                             engine.selectSource(source, preferences: app.preferences)
                             panel = nil
                         } label: {
-                            sourceLabel(source, status: source.qualityLabel)
+                            sourceLabel(source, status: sourceStatus(source))
                         }
                     } else if let externalPage = source.externalPage {
                         Link(destination: externalPage) {
@@ -433,6 +433,15 @@ struct PlayerScreen: View {
             Text(status).font(.caption2).foregroundStyle(.secondary)
             if engine.selectedSource == source.id { Image(systemName: "checkmark") }
         }
+    }
+
+    private func sourceStatus(_ source: StreamSource) -> String {
+        if engine.hasFailed(source) { return "Falhou · tocar para tentar" }
+        if engine.selectedSource == source.id {
+            if engine.loading { return "A carregar · \(source.qualityLabel)" }
+            return engine.playing ? "A reproduzir · \(source.qualityLabel)" : "Em pausa · \(source.qualityLabel)"
+        }
+        return source.qualityLabel
     }
 
     private func prepare(reloadSources: Bool = false) async {

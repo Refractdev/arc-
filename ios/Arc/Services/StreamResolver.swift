@@ -1,4 +1,58 @@
 import Foundation
+import CryptoKit
+
+/// Stores a fingerprint, never the stream URL or its credentials.
+struct RememberedSource: Codable, Equatable {
+    let fingerprint: String
+    let provider: String
+    let quality: String
+    let host: String
+    let savedAt: Date
+
+    init(_ source: StreamSource, now: Date = Date()) {
+        let identity = source.url ?? [source.infoHash ?? "", source.fileIdx.map(String.init) ?? ""].joined(separator: ":")
+        fingerprint = SHA256.hash(data: Data(identity.utf8)).map { String(format: "%02x", $0) }.joined()
+        provider = String((source.addonName ?? "").lowercased().filter { $0.isLetter || $0.isNumber }.prefix(80))
+        quality = source.qualityLabel
+        host = source.directURL?.host?.lowercased() ?? ""
+        savedAt = now
+    }
+
+    func score(_ source: StreamSource) -> Int {
+        let candidate = RememberedSource(source)
+        if fingerprint == candidate.fingerprint { return 2 }
+        if !provider.isEmpty, provider == candidate.provider, quality == candidate.quality,
+           host == candidate.host { return 1 }
+        return 0
+    }
+}
+
+struct SourceMemory {
+    private let defaults: UserDefaults
+    private let key = "reelo.playback.sources.v1"
+    init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+
+    func preference(for mediaKey: String, now: Date = Date()) -> RememberedSource? {
+        guard let saved = all()[mediaKey], now.timeIntervalSince(saved.savedAt) < 30 * 24 * 60 * 60 else { return nil }
+        return saved
+    }
+
+    func remember(_ source: StreamSource, for mediaKey: String, now: Date = Date()) {
+        guard source.directURL != nil || source.infoHash != nil else { return }
+        var entries = all().filter { now.timeIntervalSince($0.value.savedAt) < 30 * 24 * 60 * 60 }
+        entries[mediaKey] = RememberedSource(source, now: now)
+        if entries.count > 100 {
+            for entry in entries.sorted(by: { $0.value.savedAt < $1.value.savedAt }).prefix(entries.count - 100) {
+                entries.removeValue(forKey: entry.key)
+            }
+        }
+        if let data = try? JSONEncoder().encode(entries) { defaults.set(data, forKey: key) }
+    }
+
+    private func all() -> [String: RememberedSource] {
+        defaults.data(forKey: key).flatMap { try? JSONDecoder().decode([String: RememberedSource].self, from: $0) } ?? [:]
+    }
+}
 
 enum PlaybackKind: Int, Comparable {
     case unavailable = 0
@@ -121,7 +175,7 @@ enum StreamResolver {
 
     static let providerOrder = ["cotonet", "fênix", "fenix", "kydra", "torrentio"]
 
-    static func rank(_ sources: [StreamSource], preferences: Preferences) -> [StreamSource] {
+    static func rank(_ sources: [StreamSource], preferences: Preferences, remembered: RememberedSource? = nil) -> [StreamSource] {
         var seen = Set<SourceKey>()
         let unique = sources.filter { source in
             let key: SourceKey
@@ -136,6 +190,10 @@ enum StreamResolver {
         }
 
         return unique.sorted { lhs, rhs in
+            if let remembered {
+                let left = remembered.score(lhs), right = remembered.score(rhs)
+                if left != right { return left > right }
+            }
             if lhs.playbackKind != rhs.playbackKind { return lhs.playbackKind > rhs.playbackKind }
 
             let preferredLanguage = preferences.audioLanguage
