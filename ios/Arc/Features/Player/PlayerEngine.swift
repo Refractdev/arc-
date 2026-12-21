@@ -10,6 +10,12 @@ struct TrackOption: Identifiable, Hashable {
     let language: String?
 }
 
+enum PlaybackStartupPolicy {
+    static func shouldOfferRecovery(wantsPlayback: Bool, hasAdvanced: Bool, hasError: Bool) -> Bool {
+        wantsPlayback && !hasAdvanced && !hasError
+    }
+}
+
 @MainActor
 final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureInPictureControllerDelegate, @preconcurrency AVPictureInPictureSampleBufferPlaybackDelegate, VLCMediaPlayerDelegate {
     enum Backend { case native, vlc }
@@ -24,6 +30,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     @Published var position = 0.0
     @Published var duration = 0.0
     @Published var loading = false
+    @Published private(set) var startupStalled = false
     @Published var error: String?
     @Published var sources: [StreamSource] = []
     @Published var selectedSource: String?
@@ -86,6 +93,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     private var receivedPlaybackTime = false
     private var pendingNativeSeek: UUID?
     private var noticeTask: Task<Void, Never>?
+    private var startupWatchdogTask: Task<Void, Never>?
     private var vlcSeekTask: Task<Void, Never>?
     private var pendingVLCSeek: Double?
     private var vlcPiPTask: Task<Void, Never>?
@@ -298,6 +306,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         notice = nil
         let generation = UUID()
         requestGeneration = generation
+        armStartupWatchdog(generation: generation)
         attemptGeneration = UUID()
         selectTask?.cancel()
         selectTask = nil
@@ -489,6 +498,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         vlcResumeIssued = false
         error = nil
         stopPlayback(keepSourceList: true)
+        armStartupWatchdog(generation: requestGeneration)
         sourceSubtitles = source.subtitles ?? []
         let previousSubtitle = selectedSubtitle
         selectedSubtitle = "off"
@@ -767,6 +777,8 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     func toggle() {
         let shouldPlay = !wantsPlayback
         wantsPlayback = shouldPlay
+        if shouldPlay && !receivedPlaybackTime { armStartupWatchdog(generation: requestGeneration) }
+        if !shouldPlay { startupWatchdogTask?.cancel(); startupStalled = false }
         if !shouldPlay { loading = false }
         if backend == .vlc {
             if shouldPlay { vlc.play() } else { vlc.pause() }
@@ -891,6 +903,8 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         guard playing, time > 0, !receivedPlaybackTime else { return }
         initialOffset = 0
         receivedPlaybackTime = true
+        startupWatchdogTask?.cancel()
+        startupStalled = false
         playbackLog.info("Playback clock advanced after \(Date().timeIntervalSince(self.startedAt), privacy: .public)s")
         loading = false
     }
@@ -902,6 +916,8 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     }
 
     func stop() {
+        startupWatchdogTask?.cancel()
+        startupStalled = false
         noticeTask?.cancel()
         vlcSeekTask?.cancel()
         pendingVLCSeek = nil
@@ -928,6 +944,22 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         onEnd = nil
         onTransport = nil
         TorrentStreamer.shared.stop()
+    }
+
+    private func armStartupWatchdog(generation: UUID) {
+        startupWatchdogTask?.cancel()
+        startupStalled = false
+        startupWatchdogTask = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(25)) } catch { return }
+            guard let self, !Task.isCancelled, self.requestGeneration == generation,
+                  PlaybackStartupPolicy.shouldOfferRecovery(
+                    wantsPlayback: self.wantsPlayback,
+                    hasAdvanced: self.receivedPlaybackTime,
+                    hasError: self.error != nil
+                  ) else { return }
+            // Offer recovery, but do not change sources on a slow connection.
+            self.startupStalled = true
+        }
     }
 
     private func stopPlayback(keepSourceList: Bool) {

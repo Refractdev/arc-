@@ -119,13 +119,16 @@ struct PlayerScreen: View {
                     .padding(.vertical, 12)
                 }
 
-                if engine.loading {
-                    ProgressView()
-                        .controlSize(.small)
-                        .tint(.white)
-                        .padding(11)
-                        .background(.black.opacity(0.58), in: Circle())
-                        .allowsHitTesting(false)
+                if engine.loading && !engine.startupStalled {
+                    VStack(spacing: 7) {
+                        ProgressView().tint(.white)
+                        Text("A preparar a reprodução…").font(.caption.weight(.medium))
+                    }
+                    .foregroundStyle(.white)
+                    .padding(12)
+                    .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 12))
+                    .offset(y: 80)
+                    .allowsHitTesting(false)
                 }
                 if let notice = engine.notice {
                     VStack {
@@ -134,6 +137,24 @@ struct PlayerScreen: View {
                             .background(.black.opacity(0.8), in: Capsule())
                             .padding(.bottom, 160)
                     }.allowsHitTesting(false)
+                }
+                if engine.startupStalled && engine.error == nil {
+                    VStack(spacing: 16) {
+                        Text("A reprodução está a demorar mais do que o esperado.")
+                            .multilineTextAlignment(.center)
+                        Button("Tentar novamente") {
+                            controls = true
+                            Task { await prepare(reloadSources: true) }
+                        }.buttonStyle(.borderedProminent)
+                        if !engine.sources.isEmpty {
+                            Button("Escolher outra fonte") { panel = .sources }
+                        }
+                        Button("Fechar") { dismiss() }
+                    }
+                    .padding(24)
+                    .frame(maxWidth: 360)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
+                    .padding(20)
                 }
                 if let error = engine.error {
                     VStack(spacing: 16) {
@@ -165,6 +186,9 @@ struct PlayerScreen: View {
         }
         .task(id: active.videoID) { await prepare() }
         .onChange(of: panel) { _, value in if value == nil { scheduleHide() } else { hideTask?.cancel() } }
+        .onChange(of: engine.startupStalled) { _, stalled in
+            if stalled { controls = true; hideTask?.cancel() }
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { app.recordPlayback(active, position: engine.position, duration: engine.duration) }
         }
@@ -496,7 +520,7 @@ struct PlayerScreen: View {
         guard controls, panel == nil else { return }
         hideTask = Task {
             try? await Task.sleep(for: .seconds(7))
-            guard !Task.isCancelled, engine.playing, !scrubbing else { return }
+            guard !Task.isCancelled, engine.playing, !engine.loading, !engine.startupStalled, !scrubbing else { return }
             controls = false
         }
     }

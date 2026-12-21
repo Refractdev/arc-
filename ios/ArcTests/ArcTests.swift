@@ -3,6 +3,12 @@ import SwiftData
 @testable import Arc
 
 final class ArcTests: XCTestCase {
+    func testStartupRecoveryDoesNotInterruptPlaybackPauseOrExistingError() {
+        XCTAssertTrue(PlaybackStartupPolicy.shouldOfferRecovery(wantsPlayback: true, hasAdvanced: false, hasError: false))
+        XCTAssertFalse(PlaybackStartupPolicy.shouldOfferRecovery(wantsPlayback: true, hasAdvanced: true, hasError: false))
+        XCTAssertFalse(PlaybackStartupPolicy.shouldOfferRecovery(wantsPlayback: false, hasAdvanced: false, hasError: false))
+        XCTAssertFalse(PlaybackStartupPolicy.shouldOfferRecovery(wantsPlayback: true, hasAdvanced: false, hasError: true))
+    }
     func testDeadlineDoesNotWaitForUncooperativeOperation() async {
         let clock = ContinuousClock()
         let start = clock.now
