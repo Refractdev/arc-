@@ -13,7 +13,6 @@ struct SettingsScreen: View {
     @State private var preview = false
     @State private var error: String?
     @State private var clearCache = false
-    @State private var apiKey = ""
     @State private var tmdbToken = ""
     @State private var frostURL = ""
     @State private var frostStatus: String?
@@ -21,16 +20,6 @@ struct SettingsScreen: View {
         Form {
             Section("Geral") {
                 Picker("Idioma da app", selection: $app.preferences.interfaceLanguage) { Text("Português").tag("pt"); Text("English").tag("en") }
-            }
-            Section("Dados do catálogo") {
-                SecureField("Chave API ou token de leitura TMDB", text: $tmdbToken).textInputAutocapitalization(.never).autocorrectionDisabled()
-                Button("Guardar token") {
-                    do {
-                        try SecureStore.write(tmdbToken.trimmingCharacters(in: .whitespacesAndNewlines), key: TMDBMetadata.credential)
-                        Task { await addons.refreshTrending() }
-                    } catch { self.error = error.localizedDescription }
-                }
-                Link("Dados de The Movie Database", destination: URL(string: "https://www.themoviedb.org/")!)
             }
             Section("Reprodução") {
                 Picker("Qualidade", selection: $app.preferences.defaultQuality) { ForEach(["Auto", "4K", "1080p", "720p"], id: \.self) { Text($0) } }
@@ -48,6 +37,69 @@ struct SettingsScreen: View {
                     .font(.system(size: subtitleFontSize(app.preferences.subtitleSize), weight: .semibold))
                     .foregroundStyle(app.preferences.subtitleColor == "yellow" ? .yellow : .white)
                     .padding().frame(maxWidth: .infinity).background(.black, in: RoundedRectangle(cornerRadius: 12))
+            }
+            Section("Mais opções") {
+                NavigationLink {
+                    advancedSettings
+                } label: {
+                    Label("Configuração avançada", systemImage: "slider.horizontal.3")
+                }
+            }
+            Section("Dados") {
+                Button("Importar dados do PWA", systemImage: "square.and.arrow.down") { importing = true }
+                Button("Limpar cache de imagens e catálogos", role: .destructive) { clearCache = true }
+            }
+            Section("Reelo") {
+                LabeledContent("Versão", value: "1.0.0")
+            }
+        }.navigationTitle("Definições").navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            frostURL = SecureStore.read("froststream.manifest")
+            tmdbToken = SecureStore.read(TMDBMetadata.credential)
+        }
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
+            do {
+                let url = try result.get(); let access = url.startAccessingSecurityScopedResource(); defer { if access { url.stopAccessingSecurityScopedResource() } }
+                backup = try ArcBackup(data: Data(contentsOf: url)); preview = true
+            } catch { self.error = error.localizedDescription }
+        }
+        .scrollContentBackground(.hidden)
+        .background(Theme.background)
+        .tint(Theme.accent)
+        .sheet(isPresented: $preview) {
+            NavigationStack {
+                Form {
+                    if let backup {
+                        Section("Conteúdo do backup") {
+                            LabeledContent("Guardados", value: String(backup.library.count))
+                            LabeledContent("Progresso e histórico", value: String(backup.history.count))
+                            LabeledContent("Addons", value: String(backup.addons.count))
+                            Text("Os registos mais recentes são mantidos, sem duplicados. Chaves API e endereços com credenciais não são importados.").font(.footnote)
+                        }
+                        Button("Importar") {
+                            do { try backup.apply(container: context.container, app: app); preview = false; app.notify("Importação concluída"); Task { await addons.load() } }
+                            catch { self.error = error.localizedDescription }
+                        }
+                    }
+                }.navigationTitle("Importar dados").toolbar { Button("Cancelar") { preview = false } }
+            }
+        }
+        .confirmationDialog("Limpar apenas a cache?", isPresented: $clearCache, titleVisibility: .visible) {
+            Button("Limpar cache", role: .destructive) { URLCache.shared.removeAllCachedResponses(); AddonClient.session.configuration.urlCache?.removeAllCachedResponses(); ArtworkCache.clear(); app.notify("Cache limpa") }
+        }
+        .alert("Não foi possível concluir", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) { Button("OK") { error = nil } } message: { Text(error ?? "") }
+    }
+    private var advancedSettings: some View {
+        Form {
+            Section("Dados do catálogo") {
+                SecureField("Chave API ou token de leitura TMDB", text: $tmdbToken).textInputAutocapitalization(.never).autocorrectionDisabled()
+                Button("Guardar token") {
+                    do {
+                        try SecureStore.write(tmdbToken.trimmingCharacters(in: .whitespacesAndNewlines), key: TMDBMetadata.credential)
+                        Task { await addons.refreshTrending() }
+                    } catch { self.error = error.localizedDescription }
+                }
+                Link("Dados de The Movie Database", destination: URL(string: "https://www.themoviedb.org/")!)
             }
             Section("Serviços") {
                 NavigationLink {
@@ -92,78 +144,20 @@ struct SettingsScreen: View {
                 Text("O URL de acesso é guardado no Porta-chaves e não é incluído no backup.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
-            Section("Debrid e servidor") {
-                Picker("Fornecedor", selection: $app.preferences.debridProvider) { Text("Nenhum").tag("none"); Text("Real-Debrid").tag("realdebrid"); Text("TorBox").tag("torbox"); Text("AllDebrid").tag("alldebrid"); Text("Premiumize").tag("premiumize") }
-                SecureField("Chave API", text: $apiKey).textInputAutocapitalization(.never).autocorrectionDisabled()
-                Picker("Idioma das fontes", selection: $app.preferences.torrentioLanguage) { Text("Todos").tag("all"); Text("Português").tag("portuguese"); Text("English").tag("english"); Text("Español").tag("spanish") }
-                Button("Aplicar ao Torrentio") { Task { await configureTorrentio() } }.disabled(installing)
-                TextField("Servidor Stremio (http://…)", text: $app.preferences.streamingServerUrl).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+            Section("Servidor de reprodução") {
+                Text("Opcional. Usa um servidor Stremio apenas se já tiveres um configurado.")
+                    .font(.footnote).foregroundStyle(.secondary)
+                TextField("Endereço do servidor", text: $app.preferences.streamingServerUrl)
+                    .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
             }
-            Section("Dados") {
-                Button("Importar dados do PWA", systemImage: "square.and.arrow.down") { importing = true }
-                Button("Limpar cache de imagens e catálogos", role: .destructive) { clearCache = true }
-            }
-            Section("Reelo") {
-                LabeledContent("Versão", value: "1.0.0")
-                NavigationLink("Catálogo de componentes") { KitCatalogScreen() }
-            }
-        }.navigationTitle("Definições").navigationBarTitleDisplayMode(.inline)
-        .onAppear {
-            apiKey = SecureStore.read("debrid")
-            frostURL = SecureStore.read("froststream.manifest")
-            tmdbToken = SecureStore.read(TMDBMetadata.credential)
-        }
-        .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
-            do {
-                let url = try result.get(); let access = url.startAccessingSecurityScopedResource(); defer { if access { url.stopAccessingSecurityScopedResource() } }
-                backup = try ArcBackup(data: Data(contentsOf: url)); preview = true
-            } catch { self.error = error.localizedDescription }
         }
         .scrollContentBackground(.hidden)
         .background(Theme.background)
-        .tint(Theme.accent)
-        .sheet(isPresented: $preview) {
-            NavigationStack {
-                Form {
-                    if let backup {
-                        Section("Conteúdo do backup") {
-                            LabeledContent("Guardados", value: String(backup.library.count))
-                            LabeledContent("Progresso e histórico", value: String(backup.history.count))
-                            LabeledContent("Addons", value: String(backup.addons.count))
-                            Text("Os registos mais recentes são mantidos, sem duplicados. Chaves API e endereços com credenciais não são importados.").font(.footnote)
-                        }
-                        Button("Importar") {
-                            do { try backup.apply(container: context.container, app: app); preview = false; app.notify("Importação concluída"); Task { await addons.load() } }
-                            catch { self.error = error.localizedDescription }
-                        }
-                    }
-                }.navigationTitle("Importar dados").toolbar { Button("Cancelar") { preview = false } }
-            }
-        }
-        .confirmationDialog("Limpar apenas a cache?", isPresented: $clearCache, titleVisibility: .visible) {
-            Button("Limpar cache", role: .destructive) { URLCache.shared.removeAllCachedResponses(); AddonClient.session.configuration.urlCache?.removeAllCachedResponses(); ArtworkCache.clear(); app.notify("Cache limpa") }
-        }
-        .alert("Não foi possível concluir", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) { Button("OK") { error = nil } } message: { Text(error ?? "") }
+        .navigationTitle("Avançadas")
     }
     private func install() async {
         installing = true; defer { installing = false }
         do { try await addons.install(addonURL); addonURL = "" } catch { self.error = error.localizedDescription }
-    }
-    private func configureTorrentio() async {
-        installing = true; defer { installing = false }
-        do {
-            try SecureStore.write(apiKey, key: "debrid")
-            var parts: [String] = []
-            if app.preferences.torrentioLanguage != "all" { parts.append("language=" + app.preferences.torrentioLanguage) }
-            if app.preferences.debridProvider != "none" && !apiKey.isEmpty {
-                parts.append(app.preferences.debridProvider + "=" + (apiKey.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""))
-            }
-            let segment = parts.isEmpty ? "" : "/" + parts.joined(separator: "|")
-            let raw = "https://torrentio.strem.fun" + segment.replacingOccurrences(of: "|", with: "%7C") + "/manifest.json"
-            try await addons.install(raw)
-            for addon in addons.addons where addon.manifest.id.lowercased().contains("torrentio") && addon.id != raw { addons.setEnabled(addon.id, enabled: false) }
-            app.notify("Torrentio atualizado")
-        } catch { self.error = "Não foi possível configurar o Torrentio. Verifica a chave e a ligação." }
     }
     private func authenticateFrostStream() async {
         installing = true; defer { installing = false }

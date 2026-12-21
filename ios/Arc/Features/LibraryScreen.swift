@@ -20,13 +20,14 @@ struct LibraryScreen: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 22) {
-                Picker("Biblioteca", selection: $app.librarySection) {
-                    Text("Guardados").tag("saved")
-                    Text("Continuar").tag("progress")
-                    Text("Histórico").tag("history")
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        filterButton("Guardados", selected: app.librarySection == "saved") { app.librarySection = "saved" }
+                        filterButton("Continuar", selected: app.librarySection == "progress") { app.librarySection = "progress" }
+                        filterButton("Histórico", selected: app.librarySection == "history") { app.librarySection = "history" }
+                    }
+                    .padding(.horizontal, 20)
                 }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, 20)
                 .accessibilityIdentifier("library-section")
 
                 switch app.librarySection {

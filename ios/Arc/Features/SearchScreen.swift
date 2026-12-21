@@ -7,6 +7,7 @@ struct SearchScreen: View {
     @State private var scope = "all"
     @State private var results: [MetaPreview] = []
     @State private var searching = false
+    @FocusState private var searchFocused: Bool
 
     private var showcase: [GenreShowcase] { GenreShowcase.build(from: addons.rails) }
     private var recent: [SearchMemory] { SearchMemory.build(queries: app.searches, rails: addons.rails, app: app) }
@@ -14,6 +15,24 @@ struct SearchScreen: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 26) {
+                HStack(spacing: 12) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    TextField("Filmes, séries, anime", text: $query)
+                        .focused($searchFocused)
+                        .submitLabel(.search)
+                        .autocorrectionDisabled()
+                        .onSubmit { app.recordSearch(query); searchFocused = false }
+                    if !query.isEmpty {
+                        Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
+                            .accessibilityLabel("Limpar pesquisa")
+                    }
+                }
+                .padding(.horizontal, 16).frame(minHeight: 50)
+                .background(Theme.elevated, in: RoundedRectangle(cornerRadius: 16))
+                .padding(.horizontal, 20)
+                if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    MediaTypePicker(selection: $scope).padding(.horizontal, 20)
+                }
                 if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     if !recent.isEmpty {
                         SectionHeader(title: "Pesquisas recentes", actionTitle: "Limpar", action: app.clearSearches)
@@ -81,18 +100,6 @@ struct SearchScreen: View {
         }
         .navigationTitle("Pesquisar")
         .background(Theme.background)
-        .searchable(text: $query, prompt: "Filmes, séries, anime")
-        .searchScopes($scope) {
-            Text("Tudo").tag("all"); Text("Filmes").tag("movie"); Text("Séries").tag("series"); Text("Anime").tag("anime")
-        }
-        .searchSuggestions {
-            if !query.isEmpty {
-                ForEach(app.searches.filter { $0.localizedCaseInsensitiveContains(query) }, id: \.self) {
-                    Text($0).searchCompletion($0)
-                }
-            }
-        }
-        .onSubmit(of: .search) { app.recordSearch(query) }
         .task(id: query + ":" + scope) {
             let value = query.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !value.isEmpty else { searching = false; results = []; return }

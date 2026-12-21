@@ -14,40 +14,20 @@ struct RootTabView: View {
     @Namespace private var mediaNamespace
     @EnvironmentObject private var room: CinemaSession
     var body: some View {
-        ZStack {
-            tabContent(.home) { NavigationStack { HomeScreen() } }
-            tabContent(.cinema) { NavigationStack { CinemaScreen() } }
-            tabContent(.search) { NavigationStack { SearchScreen() } }
-            tabContent(.library) { NavigationStack { LibraryScreen() } }
+        VStack(spacing: 0) {
+            ZStack {
+                tabContent(.home) { NavigationStack { HomeScreen() } }
+                tabContent(.cinema) { NavigationStack { CinemaScreen() } }
+                tabContent(.search) { NavigationStack { SearchScreen() } }
+                tabContent(.library) { NavigationStack { LibraryScreen() } }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            tabBar
         }
+        .background(Theme.background)
         .environment(\.mediaNamespace, mediaNamespace)
         .environment(\.locale, Locale(identifier: app.preferences.interfaceLanguage))
         .tint(Theme.accent)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            HStack(spacing: 0) {
-                ForEach(AppTab.allCases, id: \.self) { tab in
-                    Button { app.selection = tab } label: {
-                        VStack(spacing: 4) {
-                            Image(systemName: tab.symbol).font(.system(size: 19, weight: .semibold))
-                            Text(tab.title).font(.system(size: 10, weight: .semibold)).lineLimit(1)
-                        }
-                        .foregroundStyle(app.selection == tab ? Theme.accent : Color.white.opacity(0.74))
-                        .frame(maxWidth: .infinity, minHeight: 52)
-                        .background(app.selection == tab ? Color.white.opacity(0.08) : .clear, in: Capsule())
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(tab.title)
-                    .accessibilityIdentifier("tab-\(tab.rawValue)")
-                    .accessibilityAddTraits(app.selection == tab ? .isSelected : [])
-                }
-            }
-            .padding(5)
-            .background(.ultraThinMaterial, in: Capsule())
-            .overlay(Capsule().stroke(.white.opacity(0.12), lineWidth: 1))
-            .padding(.horizontal, 20)
-            .padding(.bottom, 4)
-        }
         .sensoryFeedback(.selection, trigger: app.selection)
         .fullScreenCover(item: $app.selectedTitle, onDismiss: app.titleDismissed) { media in
             NavigationStack { TitleScreen(media: media) }
@@ -79,6 +59,32 @@ struct RootTabView: View {
                 if !id.isEmpty { app.selectedTitle = MetaPreview(id: id, type: type, name: "Título") }
             }
         }
+    }
+
+    private var tabBar: some View {
+            HStack(spacing: 0) {
+                ForEach(AppTab.allCases, id: \.self) { tab in
+                    Button { app.selection = tab } label: {
+                        VStack(spacing: 4) {
+                            Image(systemName: tab.symbol).font(.system(size: 19, weight: .semibold))
+                            Text(tab.title).font(.system(size: 10, weight: .semibold)).lineLimit(1)
+                        }
+                        .foregroundStyle(app.selection == tab ? Theme.accent : Color.white.opacity(0.74))
+                        .frame(maxWidth: .infinity, minHeight: 52)
+                        .background(app.selection == tab ? Color.white.opacity(0.08) : .clear, in: Capsule())
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(tab.title)
+                    .accessibilityIdentifier("tab-\(tab.rawValue)")
+                    .accessibilityAddTraits(app.selection == tab ? .isSelected : [])
+                }
+            }
+            .padding(5)
+            .background(.ultraThinMaterial, in: Capsule())
+            .overlay(Capsule().stroke(.white.opacity(0.12), lineWidth: 1))
+            .padding(.horizontal, 20)
+            .padding(.bottom, 4)
     }
 
     private func tabContent<Content: View>(_ tab: AppTab, @ViewBuilder content: () -> Content) -> some View {

@@ -95,18 +95,6 @@ struct HomeScreen: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Reelo")
         }
-        .overlay(alignment: .topTrailing) {
-            NavigationLink { SettingsScreen() } label: {
-                Image(systemName: "gearshape.fill")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 44, height: 44)
-                    .background(.black.opacity(0.48), in: Circle())
-            }
-            .accessibilityLabel("Definições")
-            .padding(.trailing, 20)
-            .padding(.top, 8)
-        }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: feed.hero.map(\.key), initial: true) {
@@ -326,19 +314,41 @@ struct ExploreScreen: View {
         self.addonID = addonID
         _type = State(initialValue: initialType)
     }
-    private var rails: [CatalogRail] {
-        addons.rails.filter { (addonID == nil || $0.addonURL.absoluteString == addonID) && (type == "all" || $0.catalog.type == type) }
+    private var items: [MetaPreview] {
+        let values = addons.rails
+            .filter { addonID == nil || $0.addonURL.absoluteString == addonID }
+            .flatMap(\.items)
+            .filter { type == "all" || $0.type == type }
+            .map { TMDBMetadata.enrich($0, from: addons.trendingMetadata) }
+        return CatalogRanking.unique(values).sorted(by: CatalogRanking.earlier)
     }
     var body: some View {
         ScrollView {
-            LazyVStack(spacing: 28) {
+            LazyVStack(alignment: .leading, spacing: 24) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Encontra a próxima história")
+                        .font(.system(.title2, design: .rounded, weight: .bold))
+                    Text("Filmes e séries para descobrir ao teu ritmo.")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }.padding(.horizontal, 20)
                 MediaTypePicker(selection: $type).padding(.horizontal, 20)
-                if let first = rails.first { HeroPager(items: Array(first.items.prefix(4))) }
-                ForEach(rails) { CatalogRailView(rail: $0) }
-                if rails.isEmpty {
-                    ContentUnavailableView("Sem títulos", systemImage: "film", description: Text("Este serviço não oferece catálogos para o filtro escolhido."))
+                if items.isEmpty {
+                    if addons.isLoading {
+                        ProgressView("A carregar o catálogo…").frame(maxWidth: .infinity).padding(40)
+                    } else {
+                        ContentUnavailableView("Sem títulos", systemImage: "film", description: Text("Experimenta outro filtro ou tenta novamente."))
+                        Button("Atualizar catálogo") { Task { await addons.load() } }
+                            .padding(.horizontal, 20)
+                    }
+                } else {
+                    SectionHeader(title: type == "series" ? "Séries para descobrir" : type == "movie" ? "Filmes para descobrir" : "Para descobrir")
+                    MediaGrid(items: items)
                 }
-            }.padding(.vertical, 16)
+                if addons.hasMoreHome {
+                    ProgressView().frame(maxWidth: .infinity).padding(.vertical, 12)
+                        .task(id: addons.homePageVersion) { await addons.loadMoreHome() }
+                }
+            }.padding(.vertical, 20)
         }
         .navigationTitle("Explorar")
         .background(Theme.background)
@@ -348,10 +358,22 @@ struct ExploreScreen: View {
 struct MediaTypePicker: View {
     @Binding var selection: String
     var body: some View {
-        Picker("Tipo", selection: $selection) {
-            Text("Tudo").tag("all"); Text("Filmes").tag("movie"); Text("Séries").tag("series"); Text("Anime").tag("anime")
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 10) {
+                ForEach(["all", "movie", "series", "anime"], id: \.self) { value in
+                    Button { selection = value } label: {
+                        Text(value == "movie" ? "Filmes" : value == "series" ? "Séries" : value == "anime" ? "Anime" : "Tudo")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(selection == value ? Color.black : Color.white)
+                            .padding(.horizontal, 18).frame(minHeight: 44)
+                            .background(selection == value ? Color.white : Theme.elevated, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selection == value ? .isSelected : [])
+                }
+            }
         }
-        .pickerStyle(.segmented)
+        .accessibilityLabel("Tipo de conteúdo")
     }
 }
 

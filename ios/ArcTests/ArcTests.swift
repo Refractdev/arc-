@@ -5,6 +5,12 @@ import Combine
 @testable import Arc
 
 final class ArcTests: XCTestCase {
+    func testSeriesSourceIDKeepsSeasonAndEpisodeAcrossMetadataProviders() {
+        XCTAssertEqual(AddonStore.canonicalVideoID("tmdb:series:1396:2:3", imdb: "tt0903747", isSeries: true), "tt0903747:2:3")
+        XCTAssertEqual(AddonStore.canonicalVideoID("tt0903747:2:3", imdb: "tt0903747", isSeries: true), "tt0903747:2:3")
+        XCTAssertEqual(AddonStore.canonicalVideoID("tmdb:series:1396", imdb: "tt0903747", isSeries: true), "tt0903747")
+        XCTAssertEqual(AddonStore.canonicalVideoID("tmdb:movie:123", imdb: "tt1234", isSeries: false), "tt1234")
+    }
     @MainActor func testReattachingSameVLCSurfaceDoesNotRepublishPiPState() throws {
         guard AVPictureInPictureController.isPictureInPictureSupported() else {
             throw XCTSkip("Picture in Picture não está disponível neste simulador")

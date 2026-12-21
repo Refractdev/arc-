@@ -9,6 +9,10 @@ final class ArcUITests: XCTestCase {
         app.buttons["tab-library"].tap()
         XCTAssertTrue(app.staticTexts["A tua lista começa aqui"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.tabBars.count, 0, "A Lista não deve mostrar uma segunda barra")
+        let explore = app.buttons["Explorar o catálogo"]
+        app.swipeUp()
+        XCTAssertTrue(explore.isHittable)
+        XCTAssertLessThanOrEqual(explore.frame.maxY, app.buttons["tab-library"].frame.minY, "A barra não deve cobrir a última ação")
         app.buttons["Definições"].firstMatch.tap()
         XCTAssertTrue(app.navigationBars["Definições"].waitForExistence(timeout: 5))
         snapshot("02-settings", app)

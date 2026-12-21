@@ -61,15 +61,20 @@ final class AddonStore: ObservableObject {
         defer { isLoading = false; loadingManifests = false; didLoad = true }
         do {
             var records = try context.fetch(FetchDescriptor<AddonRecord>(sortBy: [SortDescriptor(\.addedAt)]))
-            let legacy = records.filter { $0.transportURL.lowercased().contains("cinemeta") }
-            for record in legacy { context.delete(record) }
-            records.removeAll { $0.transportURL.lowercased().contains("cinemeta") }
+            // Restore Cinemeta once for existing installations that removed it in a previous release.
+            if !UserDefaults.standard.bool(forKey: "reelo.cinemeta.restored"),
+               !records.contains(where: { $0.transportURL.lowercased().contains("cinemeta") }) {
+                let record = AddonRecord(transportURL: AddonRegistry.cinemeta, manifestData: Data())
+                context.insert(record); records.append(record)
+            }
             for url in AddonRegistry.defaultURLs where !records.contains(where: { $0.transportURL == url.absoluteString }) {
                 let record = AddonRecord(transportURL: url.absoluteString, manifestData: Data())
                 context.insert(record); records.append(record)
             }
             UserDefaults.standard.set(true, forKey: "arc.addons.seeded")
             publish(records: records, manifests: [:])
+            // Show any cached catalogue while the manifests refresh in the background.
+            Task { await self.loadRails() }
             let targets: [(String, URL)] = records.compactMap { record in
                 guard record.isEnabled else { return nil }
                 let raw = record.transportURL == AddonRegistry.frostStream
@@ -99,9 +104,11 @@ final class AddonStore: ObservableObject {
                           let data = try? JSONEncoder().encode(manifest) else { continue }
                     record.manifestData = data
                     publish(records: current, manifests: [:])
+                    if id == AddonRegistry.cinemeta { Task { await self.loadRails() } }
                 }
             }
             try context.save()
+            UserDefaults.standard.set(true, forKey: "reelo.cinemeta.restored")
             loadingManifests = false
             unavailableURLs = targets.map { $0.0 }.filter { id in !addons.contains { $0.id == id } }
             await loadRails()
@@ -164,7 +171,20 @@ final class AddonStore: ObservableObject {
     }
     func loadRails() async {
         railGeneration += 1
-        let descriptors = [CatalogRail(title: "Em alta", addonURL: URL(string: "https://api.themoviedb.org")!, catalog: AddonCatalog(type: "movie", id: "trending", name: "Em alta", extraSupported: ["skip"]))]
+        var descriptors = [CatalogRail(title: "Em alta", addonURL: URL(string: "https://api.themoviedb.org")!, catalog: AddonCatalog(type: "movie", id: "trending", name: "Em alta", extraSupported: ["skip"]))]
+        for addon in addons where addon.enabled && addon.transportURL.host == "v3-cinemeta.strem.io" {
+            for catalog in addon.manifest.catalogs where catalog.id == "top" && !catalog.requiresInput && ["movie", "series"].contains(catalog.type) {
+                descriptors.append(CatalogRail(title: catalog.type == "series" ? "Séries populares" : "Filmes populares", addonURL: addon.transportURL, catalog: catalog))
+            }
+        }
+        // Keep other already-installed catalogues as fallbacks when either metadata service is unavailable.
+        for addon in addons where addon.enabled && addon.transportURL.host != "v3-cinemeta.strem.io" {
+            for kind in ["movie", "series"] {
+                if let catalog = addon.manifest.catalogs.first(where: { $0.type == kind && !$0.requiresInput }) {
+                    descriptors.append(CatalogRail(title: kind == "series" ? "Séries populares" : "Filmes populares", addonURL: addon.transportURL, catalog: catalog))
+                }
+            }
+        }
         var seen = Set<String>()
         catalogQueue = descriptors.filter { seen.insert($0.id).inserted }.map { CatalogPage(rail: $0, skip: 0) }
         paginationQueue = []
@@ -183,7 +203,7 @@ final class AddonStore: ObservableObject {
         catalogQueue.removeFirst(first.count)
         paginationQueue.removeFirst(next.count)
         let batch = first + next
-        let results = await withTaskGroup(of: (Int, [MetaPreview]?).self) { group in
+        await withTaskGroup(of: (Int, [MetaPreview]?).self) { group in
             for (index, page) in batch.enumerated() {
                 group.addTask {
                     let result = await Deadline.race(seconds: 7) {
@@ -193,15 +213,30 @@ final class AddonStore: ObservableObject {
                         }
                         return try? await AddonClient(transportURL: rail.addonURL).catalogPage(
                             type: rail.catalog.type, id: rail.catalog.id,
-                            extra: page.skip == 0 ? [:] : ["skip": String(page.skip)]
+                            extra: rail.catalog.supportsSkip ? ["skip": String(page.skip)] : [:]
                         )
                     }
                     return (index, result)
                 }
             }
-            var pages: [(Int, [MetaPreview]?)] = []
-            for await result in group { pages.append(result) }
-            return pages.sorted { $0.0 < $1.0 }
+            for await (index, items) in group {
+                guard generation == railGeneration, !Task.isCancelled else { group.cancelAll(); continue }
+                let page = batch[index]
+                guard let items else { continue }
+                var updated = rails
+                let previous = updated.firstIndex { $0.id == page.rail.id }
+                let existing = page.skip == 0 ? [] : previous.map { updated[$0].items } ?? []
+                let combined = CatalogRanking.unique(existing + items)
+                var rail = page.rail
+                rail.items = combined
+                if let previous { updated[previous] = rail }
+                else if !combined.isEmpty { updated.append(rail) }
+                if page.rail.catalog.supportsSkip, combined.count > existing.count {
+                    let nextOffset = page.rail.addonURL.host == "api.themoviedb.org" ? page.skip + 20 : page.skip + items.count
+                    paginationQueue.append(CatalogPage(rail: page.rail, skip: nextOffset))
+                }
+                rails = updated
+            }
         }
         guard generation == railGeneration else { return }
         if Task.isCancelled {
@@ -210,23 +245,6 @@ final class AddonStore: ObservableObject {
             loadingHomePage = false
             return
         }
-        var updated = rails
-        for (index, items) in results {
-            let page = batch[index]
-            guard let items else { continue }
-            let previous = updated.firstIndex { $0.id == page.rail.id }
-            let existing = page.skip == 0 ? [] : previous.map { updated[$0].items } ?? []
-            let combined = CatalogRanking.unique(existing + items)
-            var rail = page.rail
-            rail.items = combined
-            if let previous { updated[previous] = rail }
-            else if !combined.isEmpty { updated.append(rail) }
-            if page.rail.catalog.supportsSkip, combined.count > existing.count {
-                let nextOffset = page.rail.addonURL.host == "api.themoviedb.org" ? page.skip + 20 : page.skip + items.count
-                paginationQueue.append(CatalogPage(rail: page.rail, skip: nextOffset))
-            }
-        }
-        rails = updated
         hasMoreHome = !catalogQueue.isEmpty || !paginationQueue.isEmpty
         loadingHomePage = false
         homePageVersion += 1
@@ -274,7 +292,20 @@ final class AddonStore: ObservableObject {
         }
     }
     func detail(_ item: MetaPreview) async -> MetaPreview {
-        if item.id.hasPrefix("tmdb:"), let detail = await TMDBMetadata.detail(item) { return detail }
+        if item.id.hasPrefix("tmdb:") {
+            async let tmdb = TMDBMetadata.detail(item)
+            async let cinemeta = cinemetaDetail(item)
+            let (tmdbDetail, cinemetaDetail) = await (tmdb, cinemeta)
+            var result = tmdbDetail ?? item
+            if let supplement = cinemetaDetail {
+                if (result.videos ?? []).isEmpty { result.videos = supplement.videos }
+                if (result.cast ?? []).isEmpty { result.cast = supplement.cast }
+                result.description = result.description ?? supplement.description
+                result.logo = result.logo ?? supplement.logo
+                result.background = result.background ?? supplement.background
+            }
+            return result
+        }
         return await withTaskGroup(of: MetaPreview?.self) { group in
             for addon in addons(withResource: "meta") {
                 guard let id = resourceID("meta", type: item.type, candidates: [item.id] + [item.imdbID].compactMap { $0 }, for: addon) else { continue }
@@ -303,6 +334,11 @@ final class AddonStore: ObservableObject {
             return best
         }
     }
+    private func cinemetaDetail(_ item: MetaPreview) async -> MetaPreview? {
+        guard let imdb = await imdbForPlayback(item),
+              let addon = addons(withResource: "meta").first(where: { $0.transportURL.host == "v3-cinemeta.strem.io" }) else { return nil }
+        return await Deadline.race(seconds: 4) { try? await addon.client.meta(type: item.type, id: imdb) }
+    }
     func prewarm(_ item: MetaPreview, videoID: String) {
         Task { _ = await streams(item, videoID: videoID) }
     }
@@ -316,7 +352,20 @@ final class AddonStore: ObservableObject {
             return id
         }
         if let pending = imdbTasks[item.key] { return await pending.value }
-        let task = Task { await TMDBMetadata.externalIMDb(item) }
+        let task = Task {
+            await withTaskGroup(of: String?.self) { group in
+                group.addTask { await TMDBMetadata.externalIMDb(item) }
+                group.addTask { [weak self] in
+                    guard let self else { return nil }
+                    let candidates = await self.searchCatalogs(item.originalTitle ?? item.name, type: item.type)
+                    return CatalogRanking.matchingIMDb(item, in: candidates)
+                }
+                for await result in group {
+                    if let result { group.cancelAll(); return result }
+                }
+                return nil
+            }
+        }
         imdbTasks[item.key] = task
         let id = await task.value
         imdbTasks[item.key] = nil
@@ -347,15 +396,22 @@ final class AddonStore: ObservableObject {
         }
     }
 
+    nonisolated static func canonicalVideoID(_ videoID: String, imdb: String, isSeries: Bool) -> String {
+        let parts = videoID.split(separator: ":")
+        if isSeries, parts.count >= 3,
+           Int(parts[parts.count - 2]) != nil, Int(parts[parts.count - 1]) != nil {
+            return "\(imdb):\(parts[parts.count - 2]):\(parts[parts.count - 1])"
+        }
+        return imdb
+    }
+
     private func streamsFromLoadedAddons(
         _ item: MetaPreview, videoID: String, reload: Bool,
         onUpdate: (@MainActor ([StreamSource]) -> Void)?
     ) async -> [StreamSource] {
         var canonical = videoID.hasPrefix("cotonet:tt") ? String(videoID.dropFirst("cotonet:".count)) : videoID
         if item.id.hasPrefix("tmdb:"), let imdb = await imdbForPlayback(item) {
-            let parts = videoID.split(separator: ":")
-            if item.isSeries, parts.count >= 5 { canonical = "\(imdb):\(parts[parts.count - 2]):\(parts[parts.count - 1])" }
-            else { canonical = imdb }
+            canonical = Self.canonicalVideoID(videoID, imdb: imdb, isSeries: item.isSeries)
         }
         let log = playbackLog
         let providers: [(LoadedAddon, String)] = addons(withResource: "stream").compactMap { addon in
@@ -434,8 +490,10 @@ final class AddonStore: ObservableObject {
         return result
     }
     func search(_ query: String, type: String = "all") async -> [MetaPreview] {
-        let metadata = await TMDBMetadata.fetch(token: TMDBMetadata.token, query: query)
-        return CatalogRanking.unique(metadata + rails.flatMap(\.items))
+        async let metadata = TMDBMetadata.fetch(token: TMDBMetadata.token, query: query)
+        async let catalog = searchCatalogs(query, type: type)
+        let (tmdbResults, catalogResults) = await (metadata, catalog)
+        return CatalogRanking.unique(tmdbResults + catalogResults + rails.flatMap(\.items))
             .filter { (type == "all" || $0.type == type) && CatalogRanking.titleMatch($0, query: query) > 0 }
             .sorted {
                 let left = CatalogRanking.titleMatch($0, query: query), right = CatalogRanking.titleMatch($1, query: query)
@@ -444,7 +502,7 @@ final class AddonStore: ObservableObject {
     }
 
     private func searchCatalogs(_ query: String, type: String) async -> [MetaPreview] {
-        let providers = addons.filter(\.enabled)
+        let providers = addons.filter { $0.enabled && $0.transportURL.host == "v3-cinemeta.strem.io" }
         return await withTaskGroup(of: [MetaPreview].self) { group in
             for addon in providers {
                 for catalog in addon.manifest.catalogs where catalog.supportsSearch && (type == "all" || type == catalog.type) {

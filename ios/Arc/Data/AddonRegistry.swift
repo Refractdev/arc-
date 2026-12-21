@@ -1,6 +1,7 @@
 import Foundation
 
 enum AddonRegistry {
+    static let cinemeta = "https://v3-cinemeta.strem.io/manifest.json"
     static let cotonet = "https://cotonetnet-cotonet.hf.space/manifest.json"
     static let torrentio = "https://torrentio.strem.fun/manifest.json"
     static let fenixFlix = "https://fenixflix.fenixhub.online/qualities=4k,1080p,720p,sd%7Caudio=dublado,legendado%7Ccatalogs=populares_movie,populares_series,sazonal_movie,episodios_novos%7Cfallback=1/manifest.json"
