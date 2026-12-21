@@ -386,7 +386,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
             } else if !sources.contains(where: canPlay) {
                 error = sources.contains(where: \.requiresProxy)
                     ? "Há fontes que precisam de um servidor de streaming compatível. Configura-o nas Definições."
-                    : "Não há vídeo para abrir no Arc. Consulta as ligações disponíveis em Fontes."
+                    : "Não há vídeo para abrir no Reelo. Consulta as ligações disponíveis em Fontes."
             } else {
                 error = "Nenhuma fonte respondeu. Tenta novamente ou escolhe uma fonte manualmente."
             }

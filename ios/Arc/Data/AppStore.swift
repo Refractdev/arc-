@@ -98,12 +98,19 @@ final class AppStore: ObservableObject {
         UserDefaults.standard.set(searches, forKey: "arc.searches")
     }
     func recordPlayback(_ request: PlaybackRequest, position: Double, duration: Double) {
-        guard let context, position.isFinite, duration.isFinite, duration > 0, position >= 0 else { return }
+        guard let context, position.isFinite, duration.isFinite, duration >= 0, position >= 0 else { return }
         let key = request.media.key + ":" + request.videoID
         if let existing = progress.first(where: { $0.key == key }) {
-            existing.position = min(position, duration); existing.duration = duration; existing.updatedAt = .now
+            // A source can report no duration while it starts or buffers. Never
+            // replace a saved position with a transient zero in that state.
+            if duration == 0 && position == 0 { return }
+            let knownDuration = duration > 0 ? duration : existing.duration
+            existing.position = knownDuration > 0 ? min(position, knownDuration) : position
+            existing.duration = knownDuration
+            existing.updatedAt = .now
         } else {
-            context.insert(ProgressEntry(key: key, mediaId: request.media.id, type: request.media.type, name: request.media.name, poster: request.media.poster, position: min(position, duration), duration: duration, season: request.episode?.season, episode: request.episode?.episode))
+            guard duration > 0 || position > 0 else { return }
+            context.insert(ProgressEntry(key: key, mediaId: request.media.id, type: request.media.type, name: request.media.name, poster: request.media.poster, position: duration > 0 ? min(position, duration) : position, duration: duration, season: request.episode?.season, episode: request.episode?.episode))
         }
         if let entry = history.first(where: { $0.key == request.media.key }) { entry.watchedAt = .now }
         else { context.insert(HistoryEntry(key: request.media.key, mediaId: request.media.id, type: request.media.type, name: request.media.name, poster: request.media.poster)) }

@@ -183,7 +183,7 @@ struct CinemaScreen: View {
             Section {
                 VStack(alignment: .leading, spacing: 16) {
                     HStack {
-                        Label("arc cinema", systemImage: "ticket.fill").font(.headline)
+                        Label("Reelo Cinema", systemImage: "ticket.fill").font(.headline)
                         Spacer()
                         Text(room.isHost ? "ANFITRIÃO" : "CONVIDADO").font(.caption.weight(.bold))
                             .foregroundStyle(.secondary)

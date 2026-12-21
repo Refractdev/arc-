@@ -368,12 +368,20 @@ struct PlayerScreen: View {
             ForEach(Array(engine.externalSubtitles.enumerated()), id: \.offset) { index, source in
                 Button { engine.selectExternal(source) } label: {
                     HStack {
-                        Text("\(source.lang.subtitleLanguageName) · Externa \(index + 1)")
+                        Text("\(subtitleLanguageLabel(source.lang)) · Externa \(index + 1)")
                         Spacer()
                         if engine.selectedSubtitle == source.url { Image(systemName: "checkmark") }
                     }
                 }
             }
+        }
+    }
+
+    private func subtitleLanguageLabel(_ language: String) -> String {
+        switch language.lowercased() {
+        case "pt-pt": return "Português (Portugal)"
+        case "pt-br", "pob", "pb": return "Português (Brasil)"
+        default: return language.subtitleLanguageName
         }
     }
 

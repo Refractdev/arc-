@@ -181,9 +181,10 @@ struct AppleTVActions: View {
 
     var body: some View {
         let saved = app.isSaved(item)
+        let resuming = app.progress.contains { $0.mediaId == item.id && $0.position > 0 && $0.fraction < 0.95 }
         HStack(spacing: 12) {
             Button(action: play) {
-                Label("Reproduzir", systemImage: "play.fill")
+                Label(resuming ? "Continuar" : "Reproduzir", systemImage: "play.fill")
                     .font(.headline.weight(.bold))
                     .foregroundStyle(.black)
                     .lineLimit(1)
@@ -193,7 +194,7 @@ struct AppleTVActions: View {
                     .background(.white, in: Capsule())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Reproduzir \(item.name)")
+            .accessibilityLabel("\(resuming ? "Continuar" : "Reproduzir") \(item.name)")
 
             Button(action: save) {
                 Image(systemName: saved ? "checkmark" : "plus")

@@ -21,6 +21,16 @@ struct HomeScreen: View {
                     })
                 }
 
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        NavigationLink { ExploreScreen(initialType: "series") } label: { homeFilter("Séries") }
+                        NavigationLink { ExploreScreen(initialType: "movie") } label: { homeFilter("Filmes") }
+                        NavigationLink { ExploreScreen() } label: { homeFilter("Explorar") }
+                        NavigationLink { UniversesScreen() } label: { homeFilter("Universos") }
+                    }
+                    .padding(.horizontal, 20)
+                }
+
                 ContinueRail()
 
                 if !feed.topMovies.isEmpty { TopTenRail(title: feed.topMoviesTitle, items: feed.topMovies) }
@@ -71,8 +81,20 @@ struct HomeScreen: View {
         }
         .ignoresSafeArea(.container, edges: hero.isEmpty ? [] : .top)
         .background(Theme.background)
-        .safeAreaPadding(.bottom, 78)
+        .safeAreaPadding(.bottom, 16)
         .toolbar(.hidden, for: .navigationBar)
+        .overlay(alignment: .topLeading) {
+            HStack(spacing: 5) {
+                ArcMark(size: 28)
+                Text("reelo").font(.system(size: 23, weight: .black, design: .rounded)).tracking(-1)
+            }
+            .foregroundStyle(.white)
+            .shadow(color: .black.opacity(0.8), radius: 8)
+            .padding(.leading, 20)
+            .padding(.top, 8)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Reelo")
+        }
         .overlay(alignment: .topTrailing) {
             NavigationLink { SettingsScreen() } label: {
                 Image(systemName: "gearshape.fill")
@@ -98,6 +120,16 @@ struct HomeScreen: View {
             let refreshed = HomeFeed(rails: addons.rails, app: app, trending: addons.trendingMetadata).hero
             if !refreshed.isEmpty { retainedHero = refreshed }
         }
+    }
+
+    private func homeFilter(_ title: String) -> some View {
+        Text(title)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 17)
+            .frame(minHeight: 44)
+            .background(Theme.elevated, in: Capsule())
+            .overlay(Capsule().stroke(.white.opacity(0.12), lineWidth: 1))
     }
 }
 
@@ -201,7 +233,7 @@ struct ContinueRail: View {
                     } label: {
                         LandscapeCard(
                             title: entry.name,
-                            subtitle: entry.episodeTitle ?? "\(Int(max(0, entry.duration - entry.position) / 60)) min restantes",
+                            subtitle: entry.episodeTitle ?? (entry.duration > 0 ? "\(Int(max(0, entry.duration - entry.position) / 60)) min restantes" : "Continuar a ver"),
                             progress: entry.fraction,
                             imageURL: entry.background.flatMap(URL.init(string:)),
                             fallbackURL: entry.poster.flatMap(URL.init(string:))
@@ -287,6 +319,10 @@ struct ExploreScreen: View {
     @EnvironmentObject private var addons: AddonStore
     var addonID: String? = nil
     @State private var type = "all"
+    init(addonID: String? = nil, initialType: String = "all") {
+        self.addonID = addonID
+        _type = State(initialValue: initialType)
+    }
     private var rails: [CatalogRail] {
         addons.rails.filter { (addonID == nil || $0.addonURL.absoluteString == addonID) && (type == "all" || $0.catalog.type == type) }
     }

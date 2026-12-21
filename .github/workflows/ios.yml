@@ -11,6 +11,9 @@ concurrency:
   group: ios-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: write
+
 jobs:
   build:
     name: Build unsigned IPA
@@ -78,11 +81,23 @@ jobs:
           ls -lh arc-unsigned.ipa
 
       - name: Upload IPA
+        if: github.ref_name != 'reelo-ios'
         uses: actions/upload-artifact@v4
         with:
           name: arc-unsigned-ipa
           path: arc-unsigned.ipa
           if-no-files-found: error
+
+      # Reelo test builds use a temporary private release because this repository's
+      # Actions artifact quota can be exhausted. Delete the release after retrieval.
+      - name: Publish temporary Reelo test build
+        if: github.ref_name == 'reelo-ios'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "reelo-test-${GITHUB_RUN_ID}" arc-unsigned.ipa \
+            --target "$GITHUB_SHA" --prerelease --title "Reelo test ${GITHUB_RUN_ID}" \
+            --notes "Temporary unsigned iOS test build."
 
       - name: Test native behavior and layouts
         working-directory: ios
@@ -91,7 +106,7 @@ jobs:
           xcodebuild test -project Arc.xcodeproj -scheme Arc -destination "platform=iOS Simulator,id=$DEVICE" -resultBundlePath TestResults.xcresult CODE_SIGNING_ALLOWED=NO
 
       - name: Upload test results
-        if: always()
+        if: always() && github.ref_name != 'reelo-ios'
         uses: actions/upload-artifact@v4
         with:
           name: arc-test-results
@@ -99,7 +114,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Export layout screenshots
-        if: always()
+        if: always() && github.ref_name != 'reelo-ios'
         run: |
           if test -d ios/TestResults.xcresult; then
             xcrun xcresulttool export attachments --path ios/TestResults.xcresult --output-path ios/TestScreenshots

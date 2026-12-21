@@ -317,11 +317,9 @@ final class AddonStore: ObservableObject {
         let after = Set(addons(withResource: "stream").map(\.id))
         guard !Task.isCancelled, !after.isSubset(of: before) else { return initial }
         let later = await streamsFromLoadedAddons(item, videoID: videoID, reload: reload) { partial in
-            var seen = Set<String>()
-            onUpdate?((initial + partial).filter { seen.insert($0.id).inserted })
+            onUpdate?(StreamResolver.merge([initial, partial]))
         }
-        var seen = Set<String>()
-        return (initial + later).filter { seen.insert($0.id).inserted }
+        return StreamResolver.merge([initial, later])
     }
 
     func waitForManifests() async {

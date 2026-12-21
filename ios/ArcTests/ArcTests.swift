@@ -54,6 +54,28 @@ final class ArcTests: XCTestCase {
         XCTAssertEqual(Set(ranked.compactMap(\.fileIdx)), Set([0, 1]))
     }
 
+    func testLateProviderResultsPreserveEarlierSourcesAndRemoveDuplicates() throws {
+        let data = Data(#"[{"url":"https://example.test/a.mp4"},{"url":"https://example.test/b.mp4"}]"#.utf8)
+        let sources = try JSONDecoder().decode([StreamSource].self, from: data)
+        let merged = StreamResolver.merge([[sources[0]], [sources[0], sources[1]]])
+        XCTAssertEqual(merged.map(\.url), [sources[0].url, sources[1].url])
+        XCTAssertEqual(StreamResolver.merge([[sources[0]], []]).map(\.url), [sources[0].url])
+    }
+
+    @MainActor func testProgressSurvivesUnknownDuration() throws {
+        let container = try ModelContainer(for: Arc.LibraryItem.self, ProgressEntry.self, HistoryEntry.self, AddonRecord.self, configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let app = AppStore()
+        app.configure(container.mainContext)
+        let request = PlaybackRequest(media: MetaPreview(id: "tt123", type: "movie", name: "Teste"))
+        app.recordPlayback(request, position: 120, duration: 0)
+        XCTAssertEqual(app.progress.first?.position, 120)
+        app.recordPlayback(request, position: 0, duration: 0)
+        XCTAssertEqual(app.progress.first?.position, 120)
+        app.recordPlayback(request, position: 130, duration: 3600)
+        XCTAssertEqual(app.progress.first?.duration, 3600)
+        XCTAssertEqual(app.progress.first?.position, 130)
+    }
+
     func testSubtitleFormats() {
         let srt = "1\r\n00:00:01,200 --> 00:00:04,000\r\nOlá <i>arc</i>\r\n\r\n2\r\n00:00:05,000 --> 00:00:06,000\r\nA seguir"
         let cues = SubtitleParser.parse(srt)

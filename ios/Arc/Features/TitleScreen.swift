@@ -221,6 +221,7 @@ struct TitleScreen: View {
 
     private var episodeList: some View {
         VStack(alignment: .leading, spacing: 12) {
+            SectionHeader(title: "Episódios")
             Menu {
                 Picker("Temporada", selection: $season) {
                     ForEach(seasons, id: \.self) { Text("Temporada \($0)").tag($0) }

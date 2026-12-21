@@ -109,6 +109,10 @@ extension StreamSource {
 /// Ranks every source returned by the addons. The user never sees this list:
 /// the player takes the first entry, and only falls back when it fails.
 enum StreamResolver {
+    static func merge(_ batches: [[StreamSource]]) -> [StreamSource] {
+        var seen = Set<String>()
+        return batches.flatMap { $0 }.filter { seen.insert($0.id).inserted }
+    }
     private enum SourceKey: Hashable {
         case direct(URL, StreamSource.BehaviorHints.ProxyHeaders?)
         case torrent(String, Int?, [String])

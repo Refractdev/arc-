@@ -39,6 +39,7 @@ struct RootTabView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(tab.title)
+                    .accessibilityIdentifier("tab-\(tab.rawValue)")
                     .accessibilityAddTraits(app.selection == tab ? .isSelected : [])
                 }
             }
