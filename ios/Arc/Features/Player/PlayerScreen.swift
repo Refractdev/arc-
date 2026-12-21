@@ -16,6 +16,7 @@ struct PlayerScreen: View {
     @State private var controls = true
     @State private var panel: PlayerPanel?
     @State private var hideTask: Task<Void, Never>?
+    @State private var retryTask: Task<Void, Never>?
     @State private var current: PlaybackRequest?
     @State private var resolvedMedia: MetaPreview?
     @State private var scrub = 0.0
@@ -74,7 +75,7 @@ struct PlayerScreen: View {
                         Spacer(minLength: 8)
                         VStack(spacing: 10) {
                             Slider(
-                                value: Binding(get: { scrubbing ? scrub : min(engine.position, max(1, engine.duration)) }, set: { value in
+                                value: Binding(get: { min(max(0, scrubbing ? scrub : engine.position), max(1, engine.duration)) }, set: { value in
                                     scrub = value
                                     if !scrubbing { engine.seek(value) }
                                 }),
@@ -144,7 +145,7 @@ struct PlayerScreen: View {
                             .multilineTextAlignment(.center)
                         Button("Tentar novamente") {
                             controls = true
-                            Task { await prepare(reloadSources: true) }
+                            retryPlayback()
                         }.buttonStyle(.borderedProminent)
                         if !engine.sources.isEmpty {
                             Button("Escolher outra fonte") { panel = .sources }
@@ -162,7 +163,7 @@ struct PlayerScreen: View {
                         Button("Tentar novamente") {
                             engine.error = nil
                             controls = true
-                            Task { await prepare(reloadSources: true) }
+                            retryPlayback()
                         }
                             .buttonStyle(.borderedProminent)
                         if !engine.sources.isEmpty {
@@ -194,6 +195,7 @@ struct PlayerScreen: View {
         }
         .onDisappear {
             hideTask?.cancel()
+            retryTask?.cancel()
             app.recordPlayback(active, position: engine.position, duration: engine.duration)
             if room.isHost { room.broadcastPlayback(position: engine.position, playing: false, rate: engine.speed, videoID: active.videoID) }
             room.onPlayback = nil
@@ -435,7 +437,9 @@ struct PlayerScreen: View {
 
     private func prepare(reloadSources: Bool = false) async {
         let playback = active
-        let detailTask = Task { await Deadline.race(seconds: 3) { await addons.detail(playback.media) } ?? playback.media }
+        let needsEpisodes = playback.episode == nil && playback.media.isSeries && (playback.media.videos ?? []).isEmpty
+        if needsEpisodes { engine.error = nil; engine.loading = true }
+        let detailTask = Task { await Deadline.race(seconds: needsEpisodes ? 8 : 3) { await addons.detail(playback.media) } ?? playback.media }
         var detailed = playback.media
         if playback.episode == nil, playback.media.isSeries, (playback.media.videos ?? []).isEmpty {
             detailed = await detailTask.value
@@ -452,6 +456,12 @@ struct PlayerScreen: View {
                 current = PlaybackRequest(media: detailed, episode: episode)
                 return
             }
+        }
+        if needsEpisodes && current == nil {
+            engine.loading = false
+            engine.error = "Não foi possível carregar os episódios. Verifica a ligação e tenta novamente."
+            detailTask.cancel()
+            return
         }
         let entry = app.progress.first { $0.key == active.media.key + ":" + active.videoID }
         engine.onTick = { position, duration in
@@ -505,6 +515,11 @@ struct PlayerScreen: View {
             }
         }
         scheduleHide()
+    }
+
+    private func retryPlayback() {
+        retryTask?.cancel()
+        retryTask = Task { await prepare(reloadSources: true) }
     }
 
     private func switchEpisode(_ episode: Episode) {

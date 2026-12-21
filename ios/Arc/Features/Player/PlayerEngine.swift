@@ -50,6 +50,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     var pip: AVPictureInPictureController?
     var canRequestPiP: Bool {
         guard pip != nil, AVPictureInPictureController.isPictureInPictureSupported() else { return false }
+        if backend == .vlc { return vlcSurface != nil && playbackStarted }
         return pipAvailable
     }
     var onTick: ((Double, Double) -> Void)?
@@ -165,7 +166,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         // system PiP window from occasional decoded VLC snapshots.
         surface.sampleLayer.opacity = 0.01
         installPiP(AVPictureInPictureController.ContentSource(sampleBufferDisplayLayer: surface.sampleLayer, playbackDelegate: self))
-        if playbackStarted { startVLCFrameBridge() }
+        if pipRequested || pipActive { startVLCFrameBridge() }
     }
 
     func startPictureInPicture() {
@@ -237,11 +238,11 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
                         self.playbackLog.info("Could not capture VLC frames for Picture in Picture")
                         self.pipRequested = false
                         self.pipStartSent = false
+                        self.vlcPiPTask = nil
+                        return
                     }
                 }
-                // Snapshot-based PiP is isolated to VLC playback, so AVPlayer
-                // streams retain their native zero-copy path.
-                try? await Task.sleep(for: .milliseconds(self.pipActive || self.pipRequested ? 90 : 650))
+                try? await Task.sleep(for: .milliseconds(90))
             }
         }
     }
@@ -1006,7 +1007,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
                     }
                 }
                 showPlayingVideo()
-                if vlcSurface != nil { startVLCFrameBridge() }
+                if vlcSurface != nil && (pipRequested || pipActive) { startVLCFrameBridge() }
                 duration = Double(vlc.media?.length.intValue ?? 0) / 1000
             case .paused:
                 playing = false
@@ -1042,9 +1043,11 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     func pictureInPictureControllerDidStartPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) { pipActive = true }
     func pictureInPictureControllerDidStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
         pipActive = false; pipRequested = false; pipStartSent = false
+        vlcPiPTask?.cancel(); vlcPiPTask = nil
     }
     func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, failedToStartPictureInPictureWithError error: Error) {
         pipRequested = false; pipStartSent = false
+        vlcPiPTask?.cancel(); vlcPiPTask = nil
         playbackLog.info("Picture in Picture could not start: \((error as NSError).code, privacy: .public)")
     }
     func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void) { completionHandler(true) }
