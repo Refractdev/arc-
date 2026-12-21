@@ -1,0 +1,38 @@
+workflows:
+  reelo-ios-unsigned:
+    name: Reelo iOS — IPA de teste sem assinatura
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      xcode: '26.2'
+    scripts:
+      - name: Preparar bibliotecas de reprodução
+        script: |
+          set -euo pipefail
+          bash ios/scripts/bootstrap.sh
+      - name: Gerar projeto Xcode
+        script: |
+          set -euo pipefail
+          if ! command -v xcodegen >/dev/null 2>&1; then brew install xcodegen; fi
+          cd ios
+          xcodegen generate
+      - name: Compilar para iPhone
+        script: |
+          set -euo pipefail
+          cd ios
+          xcodebuild -project Arc.xcodeproj -scheme Arc -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY='' CODE_SIGN_ENTITLEMENTS='' ONLY_ACTIVE_ARCH=NO build
+      - name: Preparar IPA sem assinatura
+        script: |
+          set -euo pipefail
+          APP_PATH="$CM_BUILD_DIR/ios/build/Build/Products/Release-iphoneos/arc.app"
+          test -d "$APP_PATH"
+          mkdir -p "$CM_BUILD_DIR/ipa/Payload"
+          cp -R "$APP_PATH" "$CM_BUILD_DIR/ipa/Payload/"
+          cd "$CM_BUILD_DIR/ipa"
+          zip -qry Reelo-unsigned.ipa Payload
+          test -s Reelo-unsigned.ipa
+    artifacts:
+      - ipa/Reelo-unsigned.ipa
