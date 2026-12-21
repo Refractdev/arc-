@@ -28,6 +28,20 @@ enum CatalogRanking {
         return String(value.prefix(10))
     }
 
+    /// Reuse an IMDb ID only when type, year and a full title agree uniquely.
+    static func matchingIMDb(_ item: MetaPreview, in candidates: [MetaPreview]) -> String? {
+        let year = String(date(item).prefix(4))
+        let names = Set(titles(item).filter { !$0.isEmpty })
+        guard !year.isEmpty, !names.isEmpty else { return nil }
+        let matches = Set(candidates.compactMap { candidate -> String? in
+            guard candidate.isSeries == item.isSeries,
+                  String(date(candidate).prefix(4)) == year,
+                  !names.isDisjoint(with: titles(candidate)) else { return nil }
+            return candidate.imdbID
+        })
+        return matches.count == 1 ? matches.first : nil
+    }
+
     static func earlier(_ lhs: MetaPreview, _ rhs: MetaPreview) -> Bool {
         if lhs.popularity != rhs.popularity { return (lhs.popularity ?? -.infinity) > (rhs.popularity ?? -.infinity) }
         if date(lhs) != date(rhs) { return date(lhs) > date(rhs) }

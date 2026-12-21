@@ -1,8 +1,43 @@
 import XCTest
 import SwiftData
+import AVKit
+import Combine
 @testable import Arc
 
 final class ArcTests: XCTestCase {
+    @MainActor func testReattachingSameVLCSurfaceDoesNotRepublishPiPState() throws {
+        guard AVPictureInPictureController.isPictureInPictureSupported() else {
+            throw XCTSkip("Picture in Picture não está disponível neste simulador")
+        }
+        let engine = PlayerEngine()
+        defer { engine.stop() }
+        let surface = VLCVideoSurface(frame: .zero)
+        engine.attachVLC(surface)
+        guard let controller = engine.pip,
+              controller.contentSource?.sampleBufferDisplayLayer === surface.sampleLayer else {
+            throw XCTSkip("O simulador não criou a superfície de Picture in Picture")
+        }
+        engine.pipAvailable = true
+        var updates = 0
+        let subscription = engine.$pipAvailable.dropFirst().sink { _ in updates += 1 }
+        engine.attachVLC(surface)
+        XCTAssertTrue(engine.pip === controller)
+        XCTAssertTrue(engine.pipAvailable)
+        XCTAssertEqual(updates, 0, "A mesma vista VLC não deve voltar a publicar estado")
+        withExtendedLifetime(subscription) {}
+    }
+
+    func testIMDbFallbackRequiresOneMatchingTitleYearAndMediaType() {
+        let target = MetaPreview(id: "tmdb:movie:1", type: "movie", name: "A História", year: "2021")
+        let same = MetaPreview(id: "tt1234", type: "movie", name: "A Historia", year: "2021")
+        let wrongYear = MetaPreview(id: "tt2345", type: "movie", name: "A História", year: "2020")
+        let wrongType = MetaPreview(id: "tt3456", type: "series", name: "A História", year: "2021")
+        let ambiguous = MetaPreview(id: "tt4567", type: "movie", name: "A História", year: "2021")
+        XCTAssertEqual(CatalogRanking.matchingIMDb(target, in: [wrongYear, same, wrongType, same]), "tt1234")
+        XCTAssertNil(CatalogRanking.matchingIMDb(target, in: [same, ambiguous]))
+        let unknownYear = MetaPreview(id: "tmdb:movie:2", type: "movie", name: "A História")
+        XCTAssertNil(CatalogRanking.matchingIMDb(unknownYear, in: [same]))
+    }
     func testStartupRecoveryDoesNotInterruptPlaybackPauseOrExistingError() {
         XCTAssertTrue(PlaybackStartupPolicy.shouldOfferRecovery(wantsPlayback: true, hasAdvanced: false, hasError: false))
         XCTAssertFalse(PlaybackStartupPolicy.shouldOfferRecovery(wantsPlayback: true, hasAdvanced: true, hasError: false))

@@ -44,6 +44,8 @@ final class AddonStore: ObservableObject {
     private var streamTasks: [String: Task<[StreamSource], Never>] = [:]
     private var streamObservers: [String: [UUID: @MainActor ([StreamSource]) -> Void]] = [:]
     private var streamPartials: [String: [StreamSource]] = [:]
+    private var imdbByMedia: [String: String] = [:]
+    private var imdbTasks: [String: Task<String?, Never>] = [:]
     private let playbackLog = Logger(subsystem: "dev.refract.arc", category: "Sources")
     func configure(_ context: ModelContext) { self.context = context }
     func refreshTrending() async {
@@ -305,6 +307,23 @@ final class AddonStore: ObservableObject {
         Task { _ = await streams(item, videoID: videoID) }
     }
 
+    func imdbForPlayback(_ item: MetaPreview) async -> String? {
+        if let id = item.imdbID { return id }
+        guard item.id.hasPrefix("tmdb:") else { return nil }
+        if let id = imdbByMedia[item.key] { return id }
+        if let id = CatalogRanking.matchingIMDb(item, in: rails.flatMap(\.items)) {
+            imdbByMedia[item.key] = id
+            return id
+        }
+        if let pending = imdbTasks[item.key] { return await pending.value }
+        let task = Task { await TMDBMetadata.externalIMDb(item) }
+        imdbTasks[item.key] = task
+        let id = await task.value
+        imdbTasks[item.key] = nil
+        if let id { imdbByMedia[item.key] = id }
+        return id
+    }
+
     func streams(
         _ item: MetaPreview,
         videoID: String,
@@ -333,7 +352,7 @@ final class AddonStore: ObservableObject {
         onUpdate: (@MainActor ([StreamSource]) -> Void)?
     ) async -> [StreamSource] {
         var canonical = videoID.hasPrefix("cotonet:tt") ? String(videoID.dropFirst("cotonet:".count)) : videoID
-        if item.id.hasPrefix("tmdb:"), let imdb = await TMDBMetadata.externalIMDb(item) {
+        if item.id.hasPrefix("tmdb:"), let imdb = await imdbForPlayback(item) {
             let parts = videoID.split(separator: ":")
             if item.isSeries, parts.count >= 5 { canonical = "\(imdb):\(parts[parts.count - 2]):\(parts[parts.count - 1])" }
             else { canonical = imdb }
@@ -347,7 +366,7 @@ final class AddonStore: ObservableObject {
             return (addon, id)
         }
         let signature = providers.map { $0.0.transportURL.absoluteString }.sorted().joined(separator: "|")
-        let cacheKey = "\(item.type):\(videoID)|\(signature)"
+        let cacheKey = "\(item.type):\(videoID)|\(canonical)|\(signature)"
         let key = reload ? cacheKey + "|retry" : cacheKey
         streamCache = streamCache.filter { Date().timeIntervalSince($0.value.date) < 120 }
         if reload { streamCache[cacheKey] = nil }

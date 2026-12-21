@@ -83,6 +83,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     private var attempts = 0
     private var resolvingSources = false
     private var fallbackTask: Task<Void, Never>?
+    private var fallbackTaskID = UUID()
     private var fallbackPending = false
     private var playbackStarted = false
     private var preferences: Preferences?
@@ -145,7 +146,6 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
             observeFirstNativeFrame()
         }
         guard AVPictureInPictureController.isPictureInPictureSupported() else { return }
-        pipAvailable = false
         if pip?.contentSource?.playerLayer === layer { return }
         vlcPiPTask?.cancel(); vlcPiPTask = nil
         vlcSurface = nil
@@ -155,7 +155,6 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     func attachVLC(_ surface: VLCVideoSurface) {
         guard AVPictureInPictureController.isPictureInPictureSupported() else { return }
         vlcSurface = surface
-        pipAvailable = false
         if pip?.contentSource?.sampleBufferDisplayLayer === surface.sampleLayer {
             if pipRequested { startVLCFrameBridge() }
             return
@@ -184,14 +183,15 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
 
     private func installPiP(_ source: AVPictureInPictureController.ContentSource) {
         pipObservation?.invalidate()
-        pipAvailable = false
+        if pipAvailable { pipAvailable = false }
         pip = AVPictureInPictureController(contentSource: source)
         pip?.delegate = self
         pip?.canStartPictureInPictureAutomaticallyFromInline = true
         pipObservation = pip?.observe(\.isPictureInPicturePossible, options: [.initial, .new]) { [weak self] controller, _ in
             Task { @MainActor in
                 guard let self, self.pip === controller else { return }
-                self.pipAvailable = controller.isPictureInPicturePossible
+                let possible = controller.isPictureInPicturePossible
+                if self.pipAvailable != possible { self.pipAvailable = possible }
             }
         }
     }
@@ -225,7 +225,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
                     captureFailures = 0
                     surface.sampleLayer.enqueue(sample)
                     if self.pip?.isPictureInPicturePossible == true {
-                        self.pipAvailable = true
+                        if !self.pipAvailable { self.pipAvailable = true }
                         if self.pipRequested && !self.pipStartSent {
                             self.pipStartSent = true
                             self.pip?.startPictureInPicture()
@@ -313,6 +313,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         selectSourceTask?.cancel()
         fallbackTask?.cancel()
         fallbackTask = nil
+        fallbackTaskID = UUID()
         fallbackPending = false
         stopPlayback(keepSourceList: false)
         subtitleCatalogTask?.cancel()
@@ -409,8 +410,14 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         guard fallbackTask == nil else { fallbackPending = true; return }
         selectTask?.cancel()
         let generation = requestGeneration
+        let taskID = UUID()
+        fallbackTaskID = taskID
         fallbackTask = Task { [weak self] in
-            guard let self, !Task.isCancelled, self.requestGeneration == generation,
+            guard let self else { return }
+            defer {
+                if self.fallbackTaskID == taskID { self.fallbackTask = nil }
+            }
+            guard !Task.isCancelled, self.requestGeneration == generation,
                   self.selectedSource.map(self.failed.contains) == true else { return }
             await self.playNext()
             guard !Task.isCancelled, self.requestGeneration == generation else { return }
@@ -437,7 +444,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         guard !Task.isCancelled, generation == requestGeneration else { return }
         let type = request.episode == nil ? request.media.type : "series"
         var ids = [request.videoID]
-        if request.media.id.hasPrefix("tmdb:"), let imdb = await TMDBMetadata.externalIMDb(request.media) {
+        if request.media.id.hasPrefix("tmdb:"), let imdb = await addons.imdbForPlayback(request.media) {
             if let episode = request.episode, let season = episode.season, let number = episode.episode {
                 ids.insert("\(imdb):\(season):\(number)", at: 0)
             } else { ids.insert(imdb, at: 0) }
@@ -709,12 +716,14 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
     func selectSource(_ source: StreamSource, preferences: Preferences) {
         guard canPlay(source) else { return }
         self.preferences = preferences
+        // Invalidate an older async preparation before scheduling the user's choice.
+        attemptGeneration = UUID()
         failed.removeAll()
         attempts = 0
         error = nil
         selectTask?.cancel()
         selectSourceTask?.cancel()
-        fallbackTask?.cancel(); fallbackTask = nil; fallbackPending = false
+        fallbackTask?.cancel(); fallbackTask = nil; fallbackTaskID = UUID(); fallbackPending = false
         if playbackStarted { initialOffset = position }
         selectSourceTask = Task { [weak self] in
             guard let self else { return }
@@ -927,6 +936,7 @@ final class PlayerEngine: NSObject, ObservableObject, @preconcurrency AVPictureI
         selectSourceTask?.cancel()
         fallbackTask?.cancel()
         fallbackTask = nil
+        fallbackTaskID = UUID()
         fallbackPending = false
         subtitleCatalogTask?.cancel()
         stopPlayback(keepSourceList: false)
@@ -1079,7 +1089,12 @@ struct NativeVideoSurface: UIViewRepresentable {
         let view = PlayerSurface()
         view.backgroundColor = .black
         view.videoLayer.player = engine.player
-        engine.attach(view.videoLayer)
+        // Publishing player state synchronously during a SwiftUI view update can
+        // trigger another update before this surface has finished mounting.
+        DispatchQueue.main.async { [weak engine, weak view] in
+            guard let engine, let view, engine.backend == .native else { return }
+            engine.attach(view.videoLayer)
+        }
         return view
     }
     func updateUIView(_ view: PlayerSurface, context: Context) {
@@ -1109,12 +1124,14 @@ struct VLCVideoView: UIViewRepresentable {
         let view = VLCVideoSurface()
         view.backgroundColor = .black
         engine.vlc.drawable = view
-        engine.attachVLC(view)
+        DispatchQueue.main.async { [weak engine, weak view] in
+            guard let engine, let view, engine.backend == .vlc else { return }
+            engine.attachVLC(view)
+        }
         return view
     }
     func updateUIView(_ uiView: VLCVideoSurface, context: Context) {
         if engine.vlc.drawable as? UIView !== uiView { engine.vlc.drawable = uiView }
-        engine.attachVLC(uiView)
     }
 }
 
