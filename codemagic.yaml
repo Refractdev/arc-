@@ -27,8 +27,20 @@ workflows:
       - name: Preparar IPA sem assinatura
         script: |
           set -euo pipefail
+          set +x
           APP_PATH="$CM_BUILD_DIR/ios/build/Build/Products/Release-iphoneos/arc.app"
           test -d "$APP_PATH"
+          # Optional Codemagic environment variable; never print or commit it.
+          if [ -n "${TMDB_API_KEY:-}" ]; then
+            python3 - "$APP_PATH/Info.plist" <<'PY'
+          import os, plistlib, sys
+          with open(sys.argv[1], 'rb') as handle:
+              info = plistlib.load(handle)
+          info['TMDB_API_KEY'] = os.environ['TMDB_API_KEY'].strip()
+          with open(sys.argv[1], 'wb') as handle:
+              plistlib.dump(info, handle, sort_keys=False)
+          PY
+          fi
           mkdir -p "$CM_BUILD_DIR/ipa/Payload"
           cp -R "$APP_PATH" "$CM_BUILD_DIR/ipa/Payload/"
           cd "$CM_BUILD_DIR/ipa"
@@ -36,3 +48,37 @@ workflows:
           test -s Reelo-unsigned.ipa
     artifacts:
       - ipa/Reelo-unsigned.ipa
+
+  reelo-ios-tests:
+    name: Reelo iOS — testes no simulador (opcional)
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      xcode: '26.2'
+    scripts:
+      - name: Preparar bibliotecas de reprodução
+        script: |
+          set -euo pipefail
+          bash ios/scripts/bootstrap.sh
+      - name: Gerar projeto Xcode
+        script: |
+          set -euo pipefail
+          if ! command -v xcodegen >/dev/null 2>&1; then brew install xcodegen; fi
+          cd ios
+          xcodegen generate
+      - name: Executar testes de unidade e interface
+        script: |
+          set -euo pipefail
+          cd ios
+          DEVICE=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next(x["udid"] for runtime,group in d["devices"].items() if "iOS" in runtime for x in group if "iPhone" in x["name"] and x.get("isAvailable", True)))')
+          xcodebuild test -project Arc.xcodeproj -scheme Arc \
+            -destination "platform=iOS Simulator,id=$DEVICE" \
+            -resultBundlePath TestResults.xcresult CODE_SIGNING_ALLOWED=NO
+      - name: Guardar resultados e capturas
+        script: |
+          set -euo pipefail
+          cd ios
+          xcrun xcresulttool export attachments --path TestResults.xcresult --output-path TestScreenshots
+          zip -qry Reelo-test-results.zip TestResults.xcresult TestScreenshots
+    artifacts:
+      - ios/Reelo-test-results.zip
