@@ -20,6 +20,22 @@ enum Theme {
     static let railSpacing: CGFloat = 12
 }
 
+extension String {
+    /// Translate catalogue genres for display without changing their identifiers.
+    var reeloGenreLabel: String {
+        let labels = [
+            "action": "Ação", "adventure": "Aventura", "animation": "Animação",
+            "comedy": "Comédia", "crime": "Crime", "documentary": "Documentário",
+            "drama": "Drama", "family": "Família", "fantasy": "Fantasia",
+            "horror": "Terror", "mystery": "Mistério", "romance": "Romance",
+            "science fiction": "Ficção científica", "sci-fi": "Ficção científica",
+            "thriller": "Suspense", "war & politics": "Guerra e política",
+            "action & adventure": "Ação e aventura", "sci-fi & fantasy": "Ficção científica e fantasia"
+        ]
+        return labels[trimmingCharacters(in: .whitespacesAndNewlines).lowercased()] ?? self
+    }
+}
+
 extension Color {
     init(hex: UInt32) {
         let red = Double((hex >> 16) & 0xFF) / 255

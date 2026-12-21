@@ -14,6 +14,7 @@ struct TitleScreen: View {
     @State private var castCredits: [SeriesCredits.Credit] = []
     @State private var tmdbCredits: [TMDBCredits.Credit] = []
     @State private var tmdbRelated: [MetaPreview] = []
+    @State private var showingCast = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var item: MetaPreview { detail ?? media }
@@ -53,7 +54,7 @@ struct TitleScreen: View {
                     }
                 }
                 if !tmdbCredits.isEmpty || !castCredits.isEmpty || !(item.cast ?? []).isEmpty || !(item.director ?? []).isEmpty {
-                    Rail(title: "Elenco e equipa") {
+                    Rail(title: "Elenco e equipa", actionTitle: "Ver todos", action: { showingCast = true }) {
                         ForEach(Array(tmdbCredits.enumerated()), id: \.offset) { _, credit in
                             CastCircle(name: credit.name, role: credit.character, imageURL: credit.imageURL)
                         }
@@ -101,6 +102,36 @@ struct TitleScreen: View {
                 .accessibilityLabel("Partilhar título")
             }
         }
+        .sheet(isPresented: $showingCast) {
+            NavigationStack {
+                ScrollView {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 16)], spacing: 24) {
+                        ForEach(Array(tmdbCredits.enumerated()), id: \.offset) { _, credit in
+                            CastCircle(name: credit.name, role: credit.character, imageURL: credit.imageURL)
+                        }
+                        ForEach(castCredits.filter { credit in
+                            !tmdbCredits.contains { $0.name.localizedCaseInsensitiveCompare(credit.person.name) == .orderedSame }
+                        }) { credit in
+                            CastCircle(name: credit.person.name, role: credit.character.name, imageURL: credit.person.image?.medium)
+                        }
+                        ForEach((item.cast ?? []).filter { name in
+                            !castCredits.contains { $0.person.name.localizedCaseInsensitiveCompare(name) == .orderedSame }
+                                && !tmdbCredits.contains { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }
+                        }, id: \.self) { name in
+                            CastCircle(name: name)
+                        }
+                        ForEach(item.director ?? [], id: \.self) { name in
+                            CastCircle(name: name, role: "Realização")
+                        }
+                    }
+                    .padding(20)
+                }
+                .background(Theme.background)
+                .navigationTitle("Elenco e equipa")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { Button("Fechar") { showingCast = false } }
+            }
+        }
         .task(id: media.key) {
             let previewEpisode = (media.videos ?? [])
                 .filter { ($0.season ?? 0) > 0 }
@@ -142,7 +173,7 @@ struct TitleScreen: View {
                     .allowsHitTesting(false)
                 VStack(alignment: .leading, spacing: 8) {
                     AsyncLogo(url: item.logoURL, fallback: item.name, height: 52)
-                    Text(([item.isSeries ? "Série" : "Filme"] + Array((item.genres ?? []).prefix(2))).joined(separator: " · "))
+                    Text(([item.isSeries ? "Série" : "Filme"] + (item.genres ?? []).prefix(2).map(\.reeloGenreLabel)).joined(separator: " · "))
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(.secondary)
                 }

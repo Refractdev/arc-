@@ -142,7 +142,7 @@ private struct HeroPage: View {
                     if let rating = item.imdbRating { Text("★ \(rating)") }
                     Text(item.isSeries ? "Série" : "Filme")
                     if let genres = item.genres?.prefix(2), !genres.isEmpty {
-                        Text(genres.joined(separator: " · "))
+                        Text(genres.map(\.reeloGenreLabel).joined(separator: " · "))
                     }
                 }
                 .font(.caption.weight(.medium))

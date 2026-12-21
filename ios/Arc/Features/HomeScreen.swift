@@ -179,7 +179,7 @@ struct HomeFeed {
         }
         let preferredGenre = genreAffinity.max(by: { $0.value < $1.value })?.key
         if let preferredGenre, let display = all.flatMap({ $0.genres ?? [] }).first(where: { $0.caseInsensitiveCompare(preferredGenre) == .orderedSame }) {
-            forYouTitle = "Mais de \(display) para ti"
+            forYouTitle = "Mais de \(display.reeloGenreLabel) para ti"
         }
         let consumed = Set(app.progress.map(\.mediaId))
         let savedKeys = Set(app.saved.map(\.key))
