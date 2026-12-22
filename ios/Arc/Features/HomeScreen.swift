@@ -79,9 +79,9 @@ struct HomeScreen: View {
             .padding(.top, hero.isEmpty ? 8 : 0)
             .padding(.bottom, 8)
         }
+        .floatingTabClearance()
         .ignoresSafeArea(.container, edges: hero.isEmpty ? [] : .top)
         .background(Theme.background)
-        .safeAreaPadding(.bottom, 16)
         .toolbar(.hidden, for: .navigationBar)
         .overlay(alignment: .topLeading) {
             HStack(spacing: 5) {
@@ -350,6 +350,7 @@ struct ExploreScreen: View {
                 }
             }.padding(.vertical, 20)
         }
+        .floatingTabClearance()
         .navigationTitle("Explorar")
         .background(Theme.background)
     }
@@ -413,6 +414,7 @@ struct CatalogScreen: View {
                 }
             }.padding(.vertical, 16)
         }
+        .floatingTabClearance()
         .navigationTitle(rail.catalog.displayName)
         .navigationBarTitleDisplayMode(.inline)
         .task(id: genre) { await load(reset: true) }

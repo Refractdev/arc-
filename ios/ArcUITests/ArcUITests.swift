@@ -31,6 +31,10 @@ final class ArcUITests: XCTestCase {
         app.buttons["Definições"].firstMatch.tap()
         XCTAssertTrue(app.navigationBars["Definições"].waitForExistence(timeout: 5))
         snapshot("02-settings", app)
+        let version = app.staticTexts["Versão"]
+        for _ in 0..<4 where !version.isHittable { app.swipeUp() }
+        XCTAssertTrue(version.isHittable, "O fim das definições deve continuar acessível")
+        XCTAssertLessThanOrEqual(version.frame.maxY, app.buttons["tab-library"].frame.minY)
         app.navigationBars.buttons.firstMatch.tap()
         app.buttons["tab-search"].tap()
         XCTAssertTrue(app.navigationBars["Pesquisar"].waitForExistence(timeout: 5))

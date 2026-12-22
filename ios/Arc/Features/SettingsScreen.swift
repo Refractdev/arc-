@@ -52,7 +52,7 @@ struct SettingsScreen: View {
             Section("Reelo") {
                 LabeledContent("Versão", value: "1.0.0")
             }
-        }.navigationTitle("Definições").navigationBarTitleDisplayMode(.inline)
+        }.floatingTabClearance().navigationTitle("Definições").navigationBarTitleDisplayMode(.inline)
         .onAppear {
             frostURL = SecureStore.read("froststream.manifest")
             tmdbToken = SecureStore.read(TMDBMetadata.credential)
@@ -151,6 +151,7 @@ struct SettingsScreen: View {
                     .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
             }
         }
+        .floatingTabClearance()
         .scrollContentBackground(.hidden)
         .background(Theme.background)
         .navigationTitle("Avançadas")

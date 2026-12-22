@@ -16,17 +16,17 @@ struct RootTabView: View {
     @EnvironmentObject private var room: CinemaSession
     @State private var keyboardVisible = false
     var body: some View {
-        VStack(spacing: 0) {
-            ZStack {
-                tabContent(.home) { NavigationStack { HomeScreen() } }
-                tabContent(.cinema) { NavigationStack { CinemaScreen() } }
-                tabContent(.search) { NavigationStack { SearchScreen() } }
-                tabContent(.library) { NavigationStack { LibraryScreen() } }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            if !keyboardVisible { tabBar }
+        ZStack {
+            tabContent(.home) { NavigationStack { HomeScreen() } }
+            tabContent(.cinema) { NavigationStack { CinemaScreen() } }
+            tabContent(.search) { NavigationStack { SearchScreen() } }
+            tabContent(.library) { NavigationStack { LibraryScreen() } }
         }
         .background(Theme.background)
+        .environment(\.floatingTabClearance, keyboardVisible ? 0 : 76)
+        .overlay(alignment: .bottom) {
+            if !keyboardVisible { tabBar }
+        }
         .environment(\.mediaNamespace, mediaNamespace)
         .environment(\.locale, Locale(identifier: app.preferences.interfaceLanguage))
         .tint(Theme.accent)
@@ -101,4 +101,26 @@ struct RootTabView: View {
             .allowsHitTesting(app.selection == tab)
             .accessibilityHidden(app.selection != tab)
     }
+}
+
+private struct FloatingTabClearanceKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 0
+}
+
+extension EnvironmentValues {
+    var floatingTabClearance: CGFloat {
+        get { self[FloatingTabClearanceKey.self] }
+        set { self[FloatingTabClearanceKey.self] = newValue }
+    }
+}
+
+private struct FloatingTabClearance: ViewModifier {
+    @Environment(\.floatingTabClearance) private var clearance
+    func body(content: Content) -> some View {
+        content.contentMargins(.bottom, clearance, for: .scrollContent)
+    }
+}
+
+extension View {
+    func floatingTabClearance() -> some View { modifier(FloatingTabClearance()) }
 }

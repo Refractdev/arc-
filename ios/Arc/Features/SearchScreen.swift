@@ -98,6 +98,7 @@ struct SearchScreen: View {
                 }
             }.padding(.vertical, 20)
         }
+        .floatingTabClearance()
         .navigationTitle("Pesquisar")
         .background(Theme.background)
         .scrollDismissesKeyboard(.interactively)
@@ -189,6 +190,7 @@ struct GenreScreen: View {
                 MediaGrid(items: items).padding(.vertical, 20)
             }
         }
+        .floatingTabClearance()
         .navigationTitle(title)
         .task {
             let aliases = Set([title, genre].map(CatalogRanking.normalized))

@@ -39,6 +39,7 @@ struct LibraryScreen: View {
             .padding(.top, 12)
             .padding(.bottom, 28)
         }
+        .floatingTabClearance()
         .navigationTitle("A minha lista")
         .background(Theme.background)
         .toolbar {

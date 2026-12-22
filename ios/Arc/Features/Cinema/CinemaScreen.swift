@@ -29,6 +29,7 @@ struct CinemaScreen: View {
                     roomSections
                 }
             }
+            .floatingTabClearance()
             .scrollContentBackground(.hidden)
 
             if room.countdown > 0 {

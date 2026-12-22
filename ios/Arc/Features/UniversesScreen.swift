@@ -44,6 +44,7 @@ struct UniversesScreen: View {
             }
             .padding(.vertical, 16)
         }
+        .floatingTabClearance()
         .navigationTitle("Universos")
         .navigationBarTitleDisplayMode(.inline)
         .background(Theme.background)
@@ -85,6 +86,7 @@ struct UniverseDetail: View {
             }
             .padding(.bottom, 24)
         }
+        .floatingTabClearance()
         .navigationTitle(universe.name)
         .navigationBarTitleDisplayMode(.inline)
         .background(Theme.background)
