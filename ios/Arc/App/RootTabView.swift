@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 enum AppTab: String, CaseIterable, Hashable {
     case home, cinema, search, library
@@ -13,6 +14,7 @@ struct RootTabView: View {
     @EnvironmentObject private var app: AppStore
     @Namespace private var mediaNamespace
     @EnvironmentObject private var room: CinemaSession
+    @State private var keyboardVisible = false
     var body: some View {
         VStack(spacing: 0) {
             ZStack {
@@ -22,12 +24,18 @@ struct RootTabView: View {
                 tabContent(.library) { NavigationStack { LibraryScreen() } }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            tabBar
+            if !keyboardVisible { tabBar }
         }
         .background(Theme.background)
         .environment(\.mediaNamespace, mediaNamespace)
         .environment(\.locale, Locale(identifier: app.preferences.interfaceLanguage))
         .tint(Theme.accent)
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            keyboardVisible = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            keyboardVisible = false
+        }
         .sensoryFeedback(.selection, trigger: app.selection)
         .fullScreenCover(item: $app.selectedTitle, onDismiss: app.titleDismissed) { media in
             NavigationStack { TitleScreen(media: media) }

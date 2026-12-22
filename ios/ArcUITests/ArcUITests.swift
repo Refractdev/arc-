@@ -1,6 +1,21 @@
 import XCTest
 
 final class ArcUITests: XCTestCase {
+    @MainActor func testSearchHidesNavigationWhileKeyboardIsVisible() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing"]
+        app.launch()
+        XCTAssertTrue(app.buttons["tab-search"].waitForExistence(timeout: 15))
+        app.buttons["tab-search"].tap()
+        let field = app.textFields["Filmes, séries, anime"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        let hidden = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: app.buttons["tab-search"])
+        wait(for: [hidden], timeout: 5)
+        field.typeText("teste\n")
+        XCTAssertTrue(app.buttons["tab-search"].waitForExistence(timeout: 5))
+    }
     @MainActor func testNavigationAndSettings() throws {
         let app = XCUIApplication(); app.launchArguments = ["--ui-testing"]; app.launch()
         XCTAssertTrue(app.buttons["tab-home"].waitForExistence(timeout: 15))

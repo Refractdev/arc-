@@ -100,6 +100,7 @@ struct SearchScreen: View {
         }
         .navigationTitle("Pesquisar")
         .background(Theme.background)
+        .scrollDismissesKeyboard(.interactively)
         .task(id: query + ":" + scope) {
             let value = query.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !value.isEmpty else { searching = false; results = []; return }
